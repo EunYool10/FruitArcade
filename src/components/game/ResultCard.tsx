@@ -91,6 +91,19 @@ export const ResultCard: React.FC<ResultCardProps> = ({
   const myRank = rank.result?.game === game ? rank.result : null;
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState<'share' | 'image' | null>(null);
+  // A friend duel: where it stands once my score is in
+  const duel = reward?.duel ?? null;
+  const duelOutcome = duel && duel.theirs !== null ? (score > duel.theirs ? 'won' : score < duel.theirs ? 'lost' : 'draw') : null;
+  const duelLine = duel
+    ? duelOutcome === 'won'
+      ? `${duel.name}님과의 대결에서 이겼어요 (${formatNumber(duel.theirs!)}${unit} vs ${formatNumber(score)}${unit})`
+      : duelOutcome === 'lost'
+        ? `${duel.name}님과의 대결에서 졌어요 (${formatNumber(duel.theirs!)}${unit} vs ${formatNumber(score)}${unit})`
+        : duelOutcome === 'draw'
+          ? `${duel.name}님과의 대결에서 비겼어요 (둘 다 ${formatNumber(score)}${unit})`
+          : `${duel.name}님에게 대결 점수를 보냈어요 · 친구가 하면 결과가 나와요`
+    : '';
+  const imageStats = duelOutcome ? [...stats, { label: '친구 대결', value: duelOutcome === 'won' ? '승리' : duelOutcome === 'lost' ? '패배' : '무승부' }] : stats;
 
   const makeImage = () =>
     renderResultImage({
@@ -99,7 +112,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
       gameName: GAMES[game].name,
       color: TONE_HEX[GAMES[game].tone],
       score,
-      stats,
+      stats: imageStats,
       newBest: !!reward?.newBest,
       player: player.shareName ?? player.name,
     }).catch(() => null);
@@ -114,7 +127,8 @@ export const ResultCard: React.FC<ResultCardProps> = ({
   // Phones: share sheet with the score image; elsewhere: copy the text
   const share = async () => {
     const dare = ranked ? '\n같은 판으로 내 점수를 넘어 봐! 🥊' : '';
-    const text = `${shareText}${dare}\n${shareUrl ?? linkFor(game, score)}`;
+    const duelText = duelOutcome ? `\n⚔️ ${duelLine}` : '';
+    const text = `${shareText}${duelText}${dare}\n${shareUrl ?? linkFor(game, score)}`;
     if (navigator.share) {
       setBusy('share');
       const blob = await makeImage();
@@ -160,6 +174,16 @@ export const ResultCard: React.FC<ResultCardProps> = ({
           {reward.challenge.won
             ? `🥊 도전 성공! ${reward.challenge.name}님의 ${formatNumber(reward.challenge.target)}점을 넘었어요`
             : `😤 아깝다! ${reward.challenge.name}님까지 ${formatNumber(reward.challenge.target - score + 1)}점 남았어요`}
+        </p>
+      )}
+
+      {duel && (
+        <p
+          className={`mt-3 rounded-xl border border-line px-3 py-2 text-sm font-bold ${
+            duelOutcome === 'won' ? 'bg-melon-soft' : duelOutcome === 'lost' ? 'bg-berry-soft' : 'bg-soda-soft'
+          }`}
+        >
+          ⚔️ {duelLine}
         </p>
       )}
 
@@ -241,6 +265,32 @@ export const ResultCard: React.FC<ResultCardProps> = ({
             </span>
           ))}
           {reward.stamp && <span className="chip bg-mango text-on-bright">🏅 오늘의 도장!</span>}
+          {reward.special && (
+            <span className="chip bg-mango text-on-bright">
+              🌟 특별 도전 성공 🪙 +{reward.special.coins}
+            </span>
+          )}
+          {!!reward.recommended && <span className="chip bg-soda-soft">👍 추천 게임 보너스 🪙 +{reward.recommended}</span>}
+          {reward.mastery && (
+            <span className="chip bg-grape-deep text-white">
+              🎖️ 숙련도 {reward.mastery.name}!{reward.mastery.coins > 0 ? ` 🪙 +${reward.mastery.coins}` : ''}
+            </span>
+          )}
+          {reward.mastery?.items.map((name) => (
+            <span key={name} className="chip bg-grape-soft">
+              🏷️ {name} 획득
+            </span>
+          ))}
+          {reward.comboRecord && (
+            <span className="chip bg-berry-soft">
+              ⚡ {reward.comboRecord.label} 신기록 {reward.comboRecord.value}
+            </span>
+          )}
+          {reward.codex?.map((name) => (
+            <span key={name} className="chip bg-melon-soft">
+              📖 도감: {name}
+            </span>
+          ))}
         </div>
       )}
 

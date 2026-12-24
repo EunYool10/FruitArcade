@@ -19,7 +19,7 @@ import {
 import { db } from '../firestore';
 import { GameType } from '../types';
 import { GAME_ORDER } from '../constants';
-import { RANK_PERIODS, RankEntry, RankPeriod, boardId, cleanPhoto } from '../utils/ranking';
+import { RANK_PERIODS, RankEntry, RankPeriod, SHOWN_PERIODS, boardId, cleanPhoto } from '../utils/ranking';
 import { maskBadWords } from '../utils/badWords';
 
 // Public boards: leaderboards/{game}_{period}/scores/{uid}, one best score per player
@@ -72,6 +72,26 @@ export function submitScore(
   });
 }
 
+/**
+ * Post a round to this season's board. Kept apart from submitScore so a refusal here (an older
+ * copy of the rules without season boards) never stops the other boards. Same proof as the round.
+ */
+export function submitSeasonScore(uid: string, game: GameType, who: Look, score: number, proof?: string): Promise<number> {
+  const ref = doc(scores(boardId(game, 'season')), uid);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const prev = snap.exists() ? Number(snap.data().score) || 0 : -1;
+    if (score > prev) {
+      const title = who.title && TITLE_ID.test(who.title) ? { title: who.title } : {};
+      const frame = who.frame && TITLE_ID.test(who.frame) ? { frame: who.frame } : {};
+      const photo = cleanPhoto(who.photo) ? { photo: who.photo } : {};
+      const verified = who.verified ? { verified: true } : {};
+      tx.set(ref, { uid, name: who.name, avatar: who.avatar, score, at: serverTimestamp(), ...title, ...frame, ...photo, ...verified, ...(proof ? { proof } : {}) });
+    }
+    return Math.max(prev, score);
+  });
+}
+
 export interface Look {
   name: string;
   avatar: string;
@@ -88,13 +108,13 @@ export interface Look {
  */
 export async function syncLook(uid: string, look: Look): Promise<number> {
   const now = Date.now();
-  const refs = GAME_ORDER.flatMap((g) => RANK_PERIODS.map((p) => doc(scores(boardId(g, p, now)), uid)));
-  const snaps = await Promise.all(refs.map((r) => getDoc(r)));
+  const refs = GAME_ORDER.flatMap((g) => SHOWN_PERIODS.map((p) => doc(scores(boardId(g, p, now)), uid)));
+  const snaps = await Promise.all(refs.map((r) => getDoc(r).catch(() => null)));
   const title = look.title && TITLE_ID.test(look.title) ? look.title : '';
   const frame = look.frame && TITLE_ID.test(look.frame) ? look.frame : '';
   const photo = cleanPhoto(look.photo) ?? '';
   const writes = snaps.flatMap((snap, i) => {
-    if (!snap.exists()) return [];
+    if (!snap?.exists()) return [];
     const d = snap.data();
     const same =
       d.name === look.name &&
@@ -155,8 +175,36 @@ export async function hallOfFame(game: GameType, weeks: number[]): Promise<{ wee
 }
 
 export async function myEntry(game: GameType, period: RankPeriod, uid: string): Promise<RankEntry | null> {
-  const snap = await getDoc(doc(scores(boardId(game, period)), uid));
+  return entryOn(boardId(game, period), uid);
+}
+
+/** A player's entry on any board (a finished week's too), or null */
+export async function entryOn(board: string, uid: string): Promise<RankEntry | null> {
+  const snap = await getDoc(doc(scores(board), uid));
   return snap.exists() ? toEntry(uid, snap.data()) : null;
+}
+
+/** 1-based place of `score` on any board; ties share a place */
+export async function placeOn(board: string, score: number): Promise<number> {
+  const snap = await getCountFromServer(query(scores(board), where('score', '>', score)));
+  return snap.data().count + 1;
+}
+
+/** Top entries of any board (a finished week's too) */
+export async function topOn(board: string, n = 10): Promise<RankEntry[]> {
+  const snap = await getDocs(query(scores(board), orderBy('score', 'desc'), limit(n)));
+  return snap.docs.map((d) => toEntry(d.id, d.data()));
+}
+
+/**
+ * Leaving: remove the player's entries from every board that can still be written (today, this
+ * week, this season, all time). Old daily and weekly boards keep their rows until they're cleaned.
+ */
+export async function deleteMyEntries(uid: string): Promise<number> {
+  const now = Date.now();
+  const refs = GAME_ORDER.flatMap((g) => SHOWN_PERIODS.map((p) => doc(scores(boardId(g, p, now)), uid)));
+  const done = await Promise.allSettled(refs.map((r) => deleteDoc(r)));
+  return done.filter((r) => r.status === 'fulfilled').length;
 }
 
 // ───────── admin (firestore.rules only lets accounts on config/admins do these) ─────────
@@ -187,7 +235,7 @@ export async function banPlayer(adminUid: string, uid: string, name: string): Pr
   const batch = writeBatch(db);
   batch.set(doc(db, 'bans', uid), { by: adminUid, name: name.slice(0, 40) || '???', at: serverTimestamp() });
   const now = Date.now();
-  for (const g of GAME_ORDER) for (const p of RANK_PERIODS) batch.delete(doc(scores(boardId(g, p, now)), uid));
+  for (const g of GAME_ORDER) for (const p of SHOWN_PERIODS) batch.delete(doc(scores(boardId(g, p, now)), uid));
   await batch.commit();
 }
 

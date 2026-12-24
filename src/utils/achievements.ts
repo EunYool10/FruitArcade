@@ -75,6 +75,28 @@ export const ACHIEVEMENT_DEFINITIONS: Achievement[] = [
   { id: 'streak_30', title: '한 달 개근', desc: '30일 연속으로 플레이', icon: '🗓️', game: 'all' },
   { id: 'credits_end', title: '끝까지 본 사람', desc: '엔딩 크레딧을 끝까지 보기', icon: '🎬', game: 'all', hidden: true },
 
+  // 숙련도 · 특별 도전 · 토너먼트 · 도감 · 친구
+  { id: 'master_first', title: '첫 달인', desc: '아무 게임이나 숙련도 달인 달성', icon: '🏅', game: 'all' },
+  { id: 'mastery_three', title: '팔색조', desc: '세 게임에서 숙련도 숙련 이상', icon: '🎨', game: 'all' },
+  { id: 'special_1', title: '특별한 하루', desc: '일일 특별 도전 처음 깨기', icon: '🌟', game: 'all' },
+  { id: 'special_10', title: '도전 중독', desc: '일일 특별 도전 10번 깨기', icon: '🎯', game: 'all' },
+  { id: 'tournament_join', title: '토너먼트 입상', desc: '주간 토너먼트에 기록을 남기고 상 받기', icon: '🏆', game: 'all' },
+  { id: 'tournament_win', title: '토너먼트 우승', desc: '주간 토너먼트 1위', icon: '🥇', game: 'all' },
+  { id: 'codex_half', title: '도감 반쪽', desc: '과일 도감 절반 채우기', icon: '🗂️', game: 'all' },
+  { id: 'codex_all', title: '도감 완성', desc: '과일 도감 모두 채우기', icon: '🧺', game: 'all' },
+  { id: 'showcase_set', title: '진열장 주인', desc: '프로필 진열장 세 칸 모두 채우기', icon: '🖼️', game: 'all' },
+  { id: 'friend_invite', title: '초대받은 친구', desc: '친구의 초대 링크로 들어와 친구 신청하기', icon: '🤝', game: 'all' },
+  { id: 'duel_win', title: '정면 승부', desc: '친구 대결에서 이기기', icon: '⚔️', game: 'all' },
+
+  // Hidden: shown as ❔ until found
+  { id: 'night_owl', title: '올빼미 과일러', desc: '밤 12시부터 새벽 5시 사이에 한 판 끝내기', icon: '🦉', game: 'all', hidden: true },
+  { id: 'early_bird', title: '아침형 과일러', desc: '새벽 5시부터 7시 사이에 한 판 끝내기', icon: '🌅', game: 'all', hidden: true },
+  { id: 'all_rounder', title: '팔방미인', desc: '하루에 모든 게임을 한 판씩 해 보기', icon: '🌈', game: 'all', hidden: true },
+  { id: 'marathon', title: '오늘은 과일 데이', desc: '하루에 20판 하기', icon: '🔥', game: 'all', hidden: true },
+  { id: 'lucky_777', title: '럭키 세븐', desc: '아무 게임에서나 정확히 777점', icon: '🍀', game: 'all', hidden: true },
+  { id: 'comeback', title: '다시 왔어요', desc: '일주일 넘게 쉬었다가 다시 한 판', icon: '👋', game: 'all', hidden: true },
+  { id: 'ghost_beat', title: '유령 추월', desc: '과일 점프에서 고스트를 앞지르기', icon: '👻', game: 'jump', hidden: true },
+
   { id: 'all_achieved', title: '진정한 과일 마스터', desc: '모든 업적을 전부 해금 완료', icon: '🎖️', game: 'all' },
 ];
 
@@ -89,6 +111,11 @@ function persist(achievements: UnlockedAchievements): void {
   } catch {
     // ignore
   }
+}
+
+/** Read them again from storage (another tab changed them) */
+export function reloadAchievements(): void {
+  cache = null;
 }
 
 export function getUnlockedAchievements(): UnlockedAchievements {

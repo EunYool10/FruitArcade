@@ -11,6 +11,8 @@ import type { PublicPlayer } from '../../api/friendsService';
 import { Emoji } from '../ui/Emoji';
 import { PresenceTag } from '../ui/Presence';
 import { levelLabel } from '../../utils/progress';
+import { ShowcaseItem, showcaseItem } from '../../utils/showcase';
+import type { GameType } from '../../types';
 
 const friendsApi = () => import('../../api/friendsService');
 
@@ -27,10 +29,12 @@ interface Props {
   /** A request was sent or accepted */
   onChanged: () => void;
   onOpenFriends: () => void;
+  /** My own bests, to compare with theirs */
+  myBest: Partial<Record<GameType, number>>;
 }
 
 /** Another player's public card, with a friend request button */
-export const PlayerModal: React.FC<Props> = ({ isOpen, onClose, viewerUid, targetUid, onNotify, onChanged, onOpenFriends }) => {
+export const PlayerModal: React.FC<Props> = ({ isOpen, onClose, viewerUid, targetUid, onNotify, onChanged, onOpenFriends, myBest }) => {
   const [player, setPlayer] = useState<PublicPlayer | null | 'missing'>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,9 +89,15 @@ export const PlayerModal: React.FC<Props> = ({ isOpen, onClose, viewerUid, targe
 
   const p = player && player !== 'missing' ? player : null;
   const t = titleDef(p?.title);
+  const shelf = (p?.showcase ?? []).map(showcaseItem).filter((x): x is ShowcaseItem => !!x);
+  const mine = targetUid === viewerUid;
+  // Side by side with my bests: games either of us played
+  const compared = RANKED_GAMES.filter((g) => (p?.best[g] ?? 0) > 0 || (myBest[g] ?? 0) > 0);
+  const ahead = compared.filter((g) => (myBest[g] ?? 0) > (p?.best[g] ?? 0)).length;
+  const behind = compared.filter((g) => (myBest[g] ?? 0) < (p?.best[g] ?? 0)).length;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="플레이어 프로필" subtitle="레벨 · 칭호 · 최고 기록" icon="👤" tone="soda" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title="플레이어 프로필" subtitle="레벨 · 칭호 · 진열장 · 최고 기록" icon="👤" tone="soda" size="sm">
       {!viewerUid ? (
         <p className="well p-4 text-center text-sm">로그인하면 다른 플레이어의 프로필을 보고 친구를 추가할 수 있어요.</p>
       ) : player === null ? (
@@ -116,6 +126,64 @@ export const PlayerModal: React.FC<Props> = ({ isOpen, onClose, viewerUid, targe
             </div>
           </div>
 
+          {shelf.length > 0 && (
+            <ul className="grid grid-cols-3 gap-1.5" aria-label="진열장">
+              {shelf.map((s) => (
+                <li key={s.id} className="flex flex-col items-center rounded-xl border border-line bg-surface px-1 py-2 text-center">
+                  <span className="text-2xl leading-none" aria-hidden="true">
+                    <Emoji e={s.emoji} />
+                  </span>
+                  <span className="mt-1 text-[11px] font-bold leading-tight">{s.name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!mine ? (
+            <section aria-labelledby="compare-title">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <h3 id="compare-title" className="text-sm font-bold">
+                  나와 비교
+                </h3>
+                {compared.length > 0 && (
+                  <p className="text-[11px] text-ink-3">
+                    내가 앞선 게임 {ahead} · {p.name}님이 앞선 게임 {behind}
+                  </p>
+                )}
+              </div>
+              {compared.length === 0 ? (
+                <p className="rounded-xl bg-surface-2 p-3 text-center text-xs text-ink-3">둘 다 아직 랭킹 기록이 없어요.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[11px] text-ink-3">
+                      <th className="py-1 text-left font-bold">게임</th>
+                      <th className="py-1 text-right font-bold">나</th>
+                      <th className="py-1 text-right font-bold">{p.name}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {compared.map((g) => {
+                      const a = myBest[g] ?? 0;
+                      const b = p.best[g] ?? 0;
+                      return (
+                        <tr key={g}>
+                          <td className="py-1.5">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Emoji e={GAMES[g].emoji} /> {GAMES[g].short}
+                            </span>
+                          </td>
+                          <td className={`py-1.5 text-right tabular-nums ${a > b ? 'font-bold text-melon-ink' : ''}`}>{a ? formatNumber(a) : '–'}</td>
+                          <td className={`py-1.5 text-right tabular-nums ${b > a ? 'font-bold text-berry-ink' : ''}`}>{b ? formatNumber(b) : '–'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-1 text-[11px] text-ink-3">랭킹에 올라간 최고 점수끼리 비교해요.</p>
+            </section>
+          ) : (
           <div className="grid grid-cols-4 gap-1.5">
             {RANKED_GAMES.map((g) => (
               <div key={g} className={`min-w-0 rounded-xl border border-line px-1 py-2 text-center ${TONE[GAMES[g].tone].soft}`}>
@@ -127,6 +195,7 @@ export const PlayerModal: React.FC<Props> = ({ isOpen, onClose, viewerUid, targe
               </div>
             ))}
           </div>
+          )}
 
           {targetUid === viewerUid ? (
             <p className="text-center text-xs font-bold text-ink-3">내 프로필이에요. 다른 사람에게 이렇게 보여요.</p>

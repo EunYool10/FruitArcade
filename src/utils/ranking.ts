@@ -5,10 +5,13 @@ import { maskBadWords } from './badWords';
 
 // Leaderboard ids and labels. Kept free of Firebase so the lobby can import it.
 
-export type RankPeriod = 'day' | 'week' | 'all';
+export type RankPeriod = 'day' | 'week' | 'season' | 'all';
 
+/** Boards every round is posted to in one write (the season board is posted to on its own) */
 export const RANK_PERIODS: RankPeriod[] = ['day', 'week', 'all'];
-export const PERIOD_LABEL: Record<RankPeriod, string> = { day: '오늘', week: '이번 주', all: '전체' };
+/** Boards in the order the ranking window shows them */
+export const SHOWN_PERIODS: RankPeriod[] = ['day', 'week', 'season', 'all'];
+export const PERIOD_LABEL: Record<RankPeriod, string> = { day: '오늘', week: '이번 주', season: '시즌', all: '전체' };
 
 const KST = 9 * 3600_000;
 const DAY = 86_400_000;
@@ -18,6 +21,13 @@ export const kstDay = (now = Date.now()) => Math.floor((now + KST) / DAY);
 
 /** Monday-start weeks in KST (1970-01-01 was a Thursday, so +3 days) */
 export const kstWeek = (now = Date.now()) => Math.floor((kstDay(now) + 3) / 7);
+
+/** Weeks per season; seasons count from the week SEASON_ZERO_WEEK (season 1 began Monday 2026-12-21) */
+export const SEASON_WEEKS = 4;
+export const SEASON_ZERO_WEEK = 2973;
+/** Season of a week, the same count as seasonIndex() in firestore.rules */
+export const seasonOf = (week: number) => Math.floor((week - SEASON_ZERO_WEEK) / SEASON_WEEKS);
+export const kstSeason = (now = Date.now()) => seasonOf(kstWeek(now));
 
 /** Day id used by the daily boards and activity stats: d<kstDay> */
 export const dayId = (now = Date.now(), offset = 0) => `d${kstDay(now) + offset}`;
@@ -34,6 +44,7 @@ export function dayLabel(index: number): string {
  */
 export function boardId(game: GameType, period: RankPeriod, now = Date.now()): string {
   if (period === 'all') return `${game}_all`;
+  if (period === 'season') return `${game}_s${kstSeason(now)}`;
   const day = kstDay(now);
   return period === 'day' ? `${game}_d${day}` : `${game}_w${Math.floor((day + 3) / 7)}`;
 }
@@ -53,6 +64,7 @@ export function boardLabel(board: string): string {
   const name = GAMES[game as GameType]?.short ?? game;
   if (period === 'all') return `${name} · 전체`;
   const n = Number(period.slice(1));
+  if (period.startsWith('s')) return `${name} · 시즌 ${n + 1}`;
   if (period.startsWith('d')) return `${name} · ${dayLabel(n)}`;
   // Monday of week n (weeks count from Monday 1969-12-29)
   return `${name} · ${dayLabel(n * 7 - 3)} 주`;

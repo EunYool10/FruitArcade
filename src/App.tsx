@@ -1,18 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { User } from 'firebase/auth';
-import {
-  Achievement,
-  GameResult,
-  GameReward,
-  GameSettings,
-  GameType,
-  HistoryEntry,
-  MemoryConfig,
-  ScreenType,
-  UserStatistics,
-} from './types';
-import { DEFAULT_SETTINGS, GAMES, GAME_ORDER, PLAY_SCREENS, RANKED_GAMES, SCREEN_GAME } from './constants';
+import { Achievement, Difficulty, GameResult, GameReward, GameSettings, GameType, MemoryConfig, ScreenType } from './types';
+import { GAMES, GAME_ORDER, PLAY_SCREENS, RANKED_GAMES, SCREEN_GAME } from './constants';
 import { Navbar, NavTarget } from './components/Navbar';
 import { MobileTabBar } from './components/MobileTabBar';
 import { Lobby, LobbyTarget } from './components/lobby/Lobby';
@@ -20,75 +10,58 @@ import { MemorySetup } from './components/MemoryGame/MemorySetup';
 import type { SendResult } from './components/Modals/FriendsModal';
 import { PauseModal } from './components/Modals/PauseModal';
 import { lazyModal } from './components/ui/lazyModal';
-import { Toast, ToastHost } from './components/ui/Toast';
+import { ToastHost } from './components/ui/Toast';
 import { PlayerView } from './components/ui/Avatar';
 import { PlayerContext } from './components/PlayerContext';
 import { ChallengeContext } from './components/ChallengeContext';
 import { ChallengeModal } from './components/Modals/ChallengeModal';
-import {
-  Inventory,
-  ItemKind,
-  SHOP_ITEMS,
-  ShopItem,
-  avatarItem,
-  clearInventory,
-  coinsFor,
-  forSale,
-  isOwnerGiftId,
-  loadInventory,
-  loadOwnerGifts,
-  mergeInventory,
-  saveInventory,
-  saveOwnerGifts,
-  usableItems,
-} from './utils/shop';
 import { RankContext } from './components/RankContext';
-import { RankResult, cleanPhoto, googlePhotoOf, kstWeek, publicName } from './utils/ranking';
+import { Tutorial, markSeen, tutorialSeen } from './components/game/Tutorial';
+import { mergeStageProgress } from './components/PuzzleGame/stages';
+import { ItemKind, SHOP_ITEMS, ShopItem, avatarItem, forSale, usableItems } from './utils/shop';
+import { RankPeriod, RankResult, cleanPhoto, googlePhotoOf, kstWeek, publicName } from './utils/ranking';
 import { maskBadWords } from './utils/badWords';
 import { earnedTitles, wornTitle } from './utils/titles';
 import { josa } from './utils/format';
-import { PRESENCE_EVERY_MS } from './utils/presence';
-import { StageProgress, clearStageProgress, loadStageProgress, mergeStageProgress, saveStageProgress } from './components/PuzzleGame/stages';
-import { DayStats, clearDays, loadDays, recordDay } from './utils/dailyStats';
+import { recordDay } from './utils/dailyStats';
 import { Challenge, challengeLink, takeChallengeFromUrl } from './utils/challenge';
 import { randomSeed } from './utils/rng';
-import { Tutorial, markSeen, tutorialSeen } from './components/game/Tutorial';
 import {
   ACHIEVEMENT_DEFINITIONS,
   countUnlocked,
   getUnlockedAchievements,
-  mergeAchievements,
   resetAchievements,
   unlockAchievement,
   unlockMany,
 } from './utils/achievements';
-import {
-  EMPTY_STATS,
-  XP,
-  applyResult,
-  bestKey,
-  clearLocalProgress,
-  coinBalance,
-  computeXp,
-  adminLevel,
-  levelInfo,
-  levelUpCoins,
-  loadHistory,
-  loadLocalStats,
-  mergeStats,
-  pushHistory,
-  saveLocalStats,
-  StreakState,
-  bumpStreak,
-  currentStreak,
-  loadStreak,
-} from './utils/progress';
-import { AVATARS, PlayerProfile, loadProfile, loadProfileMod, saveProfile, saveProfileMod } from './utils/profile';
-import { DailyState, applyDaily, loadDaily, saveDaily, todayKey } from './utils/missions';
+import { EMPTY_STATS, XP, adminLevel, bestKey, clearLocalProgress, coinBalance, computeXp, currentStreak, levelInfo, loadStreak, mergeStats, pushHistory } from './utils/progress';
+import { clearDays } from './utils/dailyStats';
+import { AVATARS, PlayerProfile } from './utils/profile';
+import { loadDaily } from './utils/missions';
 import { playSound } from './utils/audio';
-import { TrackName, music } from './utils/music';
-import { askProof, dropClaim, endScoredRound, pendingClaims, proveRound, queueClaim, startScoredRound, wakeScoreServer } from './api/scoreServer';
-import { loadReminderState } from './utils/reminderState';
+import { masteryMap } from './utils/mastery';
+import { CODEX_COUNT, foundCodex, newlyFound } from './utils/codex';
+import { Duel, DuelGame, duelState } from './utils/duel';
+import { takeInviteFromUrl } from './utils/social';
+import { SHOWCASE_MAX, ShowcaseItem, cleanShowcase, showcaseItem } from './utils/showcase';
+import { CODEX } from './utils/codex';
+import { endScoredRound, proveRound, queueClaim, startScoredRound, wakeScoreServer } from './api/scoreServer';
+import type { PlayerCard } from './api/friendsService';
+import type { Look } from './api/leaderboardService';
+import { settleRound } from './game/settle';
+import { GameScreen } from './game/GameScreen';
+import { GhostTrack, clearBestGhost, decodeGhost, encodeGhost, loadBestGhost, saveBestGhost } from './game/ghost';
+import { readJSON, writeJSON, useAppTheme, useCloudQueue, useScreenMusic, useToasts } from './app/hooks';
+import { usePlayerData } from './app/usePlayerData';
+import { useAuth } from './app/useAuth';
+import { cloudApi, useCloudSync } from './app/useCloudSync';
+import { useFriends, useReminders, useScoreQueue } from './app/useSocial';
+import { useRewards } from './app/useRewards';
+import { pauseCloud } from './app/sync';
+
+// The app shell: screens, windows and the flow of a round. The parts live in src/app (data on
+// the device, cloud sync, sign-in, friends, rewards), src/game (settling a round, the game
+// screens) and src/utils (the rules of each system).
 
 // Windows load their code the first time they open, not with the app
 const AchievementsModal = lazyModal(() => import('./components/Modals/AchievementsModal').then((m) => m.AchievementsModal));
@@ -105,58 +78,26 @@ const AdminModal = lazyModal(() => import('./components/Modals/AdminModal').then
 const FeedbackModal = lazyModal(() => import('./components/Modals/FeedbackModal').then((m) => m.FeedbackModal));
 const ShopModal = lazyModal(() => import('./components/Modals/ShopModal').then((m) => m.ShopModal));
 const FriendsModal = lazyModal(() => import('./components/Modals/FriendsModal').then((m) => m.FriendsModal));
+const CodexModal = lazyModal(() => import('./components/Modals/CodexModal').then((m) => m.CodexModal));
 
-// Games are code-split so the lobby loads fast
-const MemoryGameBoard = lazy(() =>
-  import('./components/MemoryGame/MemoryGameBoard').then((m) => ({ default: m.MemoryGameBoard }))
-);
-const PuzzleGame = lazy(() => import('./components/PuzzleGame/PuzzleGame').then((m) => ({ default: m.PuzzleGame })));
-const SuikaGame = lazy(() => import('./components/SuikaGame/SuikaGame').then((m) => ({ default: m.SuikaGame })));
-const FruitDashGame = lazy(() =>
-  import('./components/FruitDashGame/FruitDashGame').then((m) => ({ default: m.FruitDashGame }))
-);
-const PianoGame = lazy(() => import('./components/PianoGame/PianoGame').then((m) => ({ default: m.PianoGame })));
-const FruitJumpGame = lazy(() => import('./components/FruitJumpGame/FruitJumpGame').then((m) => ({ default: m.FruitJumpGame })));
-const FruitJuiceGame = lazy(() => import('./components/FruitJuiceGame/FruitJuiceGame').then((m) => ({ default: m.FruitJuiceGame })));
-const FruitDrawGame = lazy(() => import('./components/FruitDrawGame/FruitDrawGame').then((m) => ({ default: m.FruitDrawGame })));
-const FruitSliceGame = lazy(() =>
-  import('./components/FruitSliceGame/FruitSliceGame').then((m) => ({ default: m.FruitSliceGame }))
-);
-
-// Firebase loads after the first paint; Firestore only once someone signs in
-const loadAuthApi = () => import('./authApi');
-type AuthApi = Awaited<ReturnType<typeof loadAuthApi>>;
-const cloudApi = () => import('./api/userDataService');
-type CloudApi = Awaited<ReturnType<typeof cloudApi>>;
 const rankApi = () => import('./api/leaderboardService');
 const communityApi = () => import('./api/communityService');
-const remindersApi = () => import('./api/reminders');
 const friendsApi = () => import('./api/friendsService');
+const duelApi = () => import('./api/duelService');
+const accountApi = () => import('./api/accountService');
 
-const SETTINGS_KEY = 'fruit_arcade_settings';
 const MEMORY_CFG_KEY = 'fruit_arcade_memory';
 const DEFAULT_MEMORY: MemoryConfig = { mode: '4', previewTime: 2000, lifeLimit: 'infinite' };
+/** Duels whose result was already shown on this device */
+const DUELS_SEEN_KEY = 'fruit_arcade_duels_seen';
 
 type ModalId = NavTarget | LobbyTarget | 'player';
 
-function readJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
-  } catch {
-    return fallback;
-  }
+/** A duel being played: the duel and the friend's name */
+interface ActiveDuel {
+  duel: Duel;
+  name: string;
 }
-
-function writeJSON(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore
-  }
-}
-
-const prefersDark = () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 
 const Loading = () => (
   <div className="grid flex-1 place-items-center py-24 text-center">
@@ -169,80 +110,70 @@ const Loading = () => (
   </div>
 );
 
+const seenDuels = (): string[] => {
+  const list = readJSON<{ ids: string[] }>(DUELS_SEEN_KEY, { ids: [] }).ids;
+  return Array.isArray(list) ? list : [];
+};
+const markDuelSeen = (id: string) => writeJSON(DUELS_SEEN_KEY, { ids: [id, ...seenDuels().filter((x) => x !== id)].slice(0, 60) });
+
 export default function App() {
   const [screen, setScreen] = useState<ScreenType>('lobby');
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const [gameKey, setGameKey] = useState(0);
   const [roundActive, setRoundActive] = useState(false);
   const [autoStart, setAutoStart] = useState(false);
   const [memoryCfg, setMemoryCfg] = useState<MemoryConfig>(() => readJSON(MEMORY_CFG_KEY, DEFAULT_MEMORY));
 
-  const [user, setUser] = useState<User | null>(null);
-  /** Bumped when the signed-in user's details are refreshed in place (newest Google photo) */
-  const [, setUserTick] = useState(0);
-  /** On the admin list (config/admins); the server rules check this again for every admin action */
-  const [isAdmin, setIsAdmin] = useState(false);
-  /** owner_ items an admin gave this player (프리즘 테두리) */
-  const [ownerGifts, setOwnerGifts] = useState<string[]>(loadOwnerGifts);
-  const userRef = useRef<User | null>(null);
-  userRef.current = user;
-  const screenRef = useRef(screen);
-  screenRef.current = screen;
-  // Friends: my friend code, the badge (requests + gifts waiting), whose card is open
-  const [myCode, setMyCode] = useState('');
-  const [friendBadge, setFriendBadge] = useState(0);
-  const [viewUid, setViewUid] = useState<string | null>(null);
-  // Streak reminders (web push) on this device
-  const [remindersOn, setRemindersOn] = useState(() => loadReminderState().on);
-  const [remindersBusy, setRemindersBusy] = useState(false);
+  // Sign-in first: the work done at sign-in needs hooks further down, so it runs through a ref
+  const onSignInRef = useRef<(u: User) => void>(() => {});
+  const { user, userRef, isAdmin, login, logout, confirmIdentity, deleteSignIn } = useAuth((u) => onSignInRef.current(u));
 
-  const [stats, setStats] = useState<UserStatistics>(loadLocalStats);
-  const statsRef = useRef(stats);
-  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
-  const historyRef = useRef(history);
-  const [daily, setDaily] = useState<DailyState>(loadDaily);
-  const [streak, setStreak] = useState<StreakState>(loadStreak);
-  const [profile, setProfile] = useState<PlayerProfile>(loadProfile);
-  const [days, setDays] = useState<DayStats>(loadDays);
-  const [inventory, setInventory] = useState<Inventory>(loadInventory);
-  const [stageProgress, setStageProgress] = useState<StageProgress>(loadStageProgress);
-  const stageProgressRef = useRef(stageProgress);
-  const inventoryRef = useRef(inventory);
-  const daysRef = useRef(days);
+  const data = usePlayerData();
+  const { stats, statsRef, commitStats, settings, settingsRef, profile, inventory, inventoryRef, ownerGifts } = data;
+  const { toast, pushToast } = useToasts();
+  const cloudWrite = useCloudQueue(cloudApi);
+
+  const [viewUid, setViewUid] = useState<string | null>(null);
+  const [modal, setModal] = useState<ModalId | null>(null);
+  const [tutorialGame, setTutorialGame] = useState<GameType | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
 
   // Friend challenges: one arriving by link, and the one being played
   const [incomingChallenge, setIncomingChallenge] = useState<Challenge | null>(null);
   const [activeChallenge, setActiveChallenge] = useState<Challenge | null>(null);
   const activeChallengeRef = useRef<Challenge | null>(null);
   activeChallengeRef.current = activeChallenge;
+  // 친구 대결 being played
+  const [activeDuel, setActiveDuel] = useState<ActiveDuel | null>(null);
+  const activeDuelRef = useRef<ActiveDuel | null>(null);
+  activeDuelRef.current = activeDuel;
   /** Seed of the last round of each game, for share links */
   const roundSeeds = useRef<Partial<Record<GameType, string>>>({});
-  const [, setAchieveTick] = useState(0);
+  /** 과일 점프: the last run's track (a duel sends it with the score) */
+  const lastTrackRef = useRef<GhostTrack | null>(null);
 
   // Leaderboard: ranks after the last round, and which game the window opens on
   const [rank, setRank] = useState<RankResult | null>(null);
   const [rankGame, setRankGame] = useState<GameType>('suika');
+  const [rankPeriod, setRankPeriod] = useState<RankPeriod>('day');
   const rankRequest = useRef(0);
-
-  const [modal, setModal] = useState<ModalId | null>(null);
-  const [tutorialGame, setTutorialGame] = useState<GameType | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const [settings, setSettings] = useState<GameSettings>(() => readJSON(SETTINGS_KEY, DEFAULT_SETTINGS));
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
-  const [systemDark, setSystemDark] = useState(prefersDark);
 
   const isPlayScreen = PLAY_SCREENS.includes(screen);
   const isPlaying = isPlayScreen && roundActive;
   // Games freeze while paused or while any window covers them
   const gamePaused = isPaused || modal !== null || tutorialGame !== null;
 
+  const resolvedTheme = useAppTheme(settings.theme);
+  useScreenMusic(screen, settings.bgmEnabled, settings.bgmVolume, gamePaused);
+
+  // ───────── who the player is ─────────
+
   const achievementCount = countUnlocked();
   const xpLevel = levelInfo(computeXp(stats, achievementCount));
   // Admins skip levels (Lv.999); QA mode shows the real one
   const level = isAdmin && !settings.qaMode ? adminLevel(xpLevel) : xpLevel;
-  const streakNow = currentStreak(streak);
+  const streakNow = currentStreak(data.streak);
   // Titles: one per unlocked achievement, plus 주간 챔피언 for anyone who topped a weekly board
   const unlocked = getUnlockedAchievements();
   const wasChampion = stats.lastChampionWeek > 0;
@@ -253,8 +184,10 @@ export default function App() {
   const asAdmin = isAdmin && !settings.qaMode;
   const asAdminRef = useRef(asAdmin);
   asAdminRef.current = asAdmin;
-  // Items in use: bought ones, plus the whole 운영진 series for admins (who also have unlimited coins)
-  const owned = usableItems(inventory, asAdmin, ownerGifts, xpLevel.level);
+  const mastery = useMemo(() => masteryMap(stats), [stats]);
+  // Items in use: bought ones, the 운영진 series for admins, admins' gifts, and what levels,
+  // 숙련도 and tournament wins earned
+  const owned = usableItems(inventory, asAdmin, ownerGifts, xpLevel.level, { mastery, tournamentWins: stats.tournamentWins });
   const coins = asAdmin ? Infinity : coinBalance(stats);
   const titles = earnedTitles(unlocked, wasChampion, owned);
   const title = wornTitle(profile.title, unlocked, wasChampion, owned);
@@ -273,8 +206,8 @@ export default function App() {
     verified: isAdmin,
   };
   /** How the player appears on public boards: nickname (never the Google name), and the Google photo unless a fruit avatar is picked */
-  const rankWhoRef = useRef<{ name: string; avatar: string; title?: string; frame?: string; photo?: string; verified?: boolean }>({ name: '', avatar: '' });
-  rankWhoRef.current = {
+  const lookRef = useRef<Look>({ name: '', avatar: '' });
+  lookRef.current = {
     name: publicName(profile.nickname, user?.uid ?? '', isAdmin),
     avatar: avatar || level.emoji,
     ...(title ? { title: title.id } : {}),
@@ -282,90 +215,92 @@ export default function App() {
     ...(cleanPhoto(player.photo) ? { photo: player.photo! } : {}),
     ...(isAdmin ? { verified: true } : {}),
   };
+  /** What friends see on my card (same public name as the boards) */
+  const cardRef = useRef<PlayerCard>({ name: '', avatar: '', level: 1, achievements: 0, best: {} });
+  const showcase = cleanShowcase(settings.showcase);
+  cardRef.current = {
+    ...lookRef.current,
+    ...(showcase.length ? { showcase } : {}),
+    level: level.level,
+    achievements: achievementCount,
+    best: Object.fromEntries(RANKED_GAMES.map((g) => [g, stats[bestKey(g)]])) as Partial<Record<GameType, number>>,
+  };
 
-  // ───────── helpers ─────────
-
-  const bumpAchievements = () => setAchieveTick((t) => t + 1);
-
-  // Writes to the user's cloud doc run one after another, so the stats transaction never collides with them
-  const cloudQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const cloudWrite = useCallback(<T,>(op: (api: CloudApi) => Promise<T>): Promise<T> => {
-    const run = cloudQueue.current.then(() => cloudApi().then(op));
-    cloudQueue.current = run.catch(() => {});
-    return run;
-  }, []);
-
-  const commitStats = useCallback((next: UserStatistics) => {
-    statsRef.current = next;
-    setStats(next);
-    saveLocalStats(next);
-  }, []);
-
-  const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
-    setToasts((q) => [...q, { ...t, id: Date.now() + Math.random() }]);
-  }, []);
-
-  // One toast at a time
+  /** My bests as friends see them (the card shows only scores that reached the boards) */
+  const [myBoardBest, setMyBoardBest] = useState<Partial<Record<GameType, number>>>({});
   useEffect(() => {
-    if (!toasts.length) return;
-    const timer = setTimeout(() => setToasts((q) => q.slice(1)), toasts.length > 1 ? 1800 : 2800);
-    return () => clearTimeout(timer);
-  }, [toasts[0]?.id]);
-
-  // ───────── theme ─────────
-
-  const resolvedTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#17130f' : '#f3eadb');
-  }, [resolvedTheme]);
-
-  useEffect(() => {
-    const check = () => {
-      const c = takeChallengeFromUrl();
-      if (c) setIncomingChallenge(c);
+    if (modal !== 'player' || !user) return;
+    let alive = true;
+    friendsApi()
+      .then((api) => api.getPlayer(user.uid))
+      .then((me) => alive && setMyBoardBest(me?.best ?? {}))
+      .catch(() => {});
+    return () => {
+      alive = false;
     };
-    check();
-    window.addEventListener('hashchange', check);
-    return () => window.removeEventListener('hashchange', check);
-  }, []);
+  }, [modal, user]);
 
-  // ───────── music ─────────
+  // ───────── friends, reminders, rewards ─────────
 
+  const { myCode, friendBadge, duels, refreshFriendBadge, schedulePlayerSync, resetFriends } = useFriends({
+    user,
+    userRef,
+    cardRef,
+    idleLobby: screen === 'lobby' && modal === null,
+    showPresence: settings.showPresence !== false,
+  });
+  const { remindersOn, remindersBusy, toggleReminders, refreshReminders, disableReminders } = useReminders(userRef, pushToast);
+  const flushPending = useScoreQueue(user, lookRef, pushToast);
+  const { syncCloud } = useCloudSync({ data, user, userRef, cloudWrite, pushToast });
+
+  // ───────── achievements ─────────
+
+  // Achievements unlocked together (e.g. at the end of a round) share one toast
+  const pendingAchRef = useRef<Achievement[]>([]);
+  // Achievements unlocked during the current round, listed on the result card
+  const roundAchRef = useRef<string[]>([]);
+
+  const flushAchievementToasts = useCallback(() => {
+    const list = pendingAchRef.current;
+    pendingAchRef.current = [];
+    if (list.length === 0) return;
+    playSound('victory', settingsRef.current);
+    if (list.length === 1) pushToast({ icon: list[0].icon, title: list[0].title, sub: `업적 달성! +${XP.achievement} XP`, tone: 'mango' });
+    else pushToast({ icon: '🏆', title: `업적 ${list.length}개 달성!`, sub: `+${XP.achievement * list.length} XP`, tone: 'mango' });
+  }, [pushToast, settingsRef]);
+
+  const handleUnlockAchieve = useCallback(
+    (id: string) => {
+      unlockAchievement(id, (ach) => {
+        pendingAchRef.current.push(ach);
+        roundAchRef.current.push(`${ach.icon} ${ach.title}`);
+        if (pendingAchRef.current.length === 1) setTimeout(flushAchievementToasts, 60);
+        const u = userRef.current;
+        if (u) cloudWrite((api) => api.saveAchievements(u.uid, getUnlockedAchievements())).catch(() => {});
+        data.bumpAchievements();
+      });
+    },
+    [flushAchievementToasts, cloudWrite, userRef, data.bumpAchievements]
+  );
+
+  const { settleTournament, checkFriendRewards, redeemInvite } = useRewards({ userRef, statsRef, commitStats, cloudWrite, pushToast, unlock: handleUnlockAchieve });
+
+  // 운영진 have every achievement; new ones get added the next time an admin signs in
   useEffect(() => {
-    music.configure(settings.bgmEnabled, settings.bgmVolume);
-  }, [settings.bgmEnabled, settings.bgmVolume]);
+    const u = userRef.current;
+    if (!asAdmin || !u) return;
+    const added = unlockMany(ACHIEVEMENT_DEFINITIONS.map((a) => a.id));
+    if (!added.length) return;
+    data.bumpAchievements();
+    cloudWrite((api) => api.saveAchievements(u.uid, getUnlockedAchievements())).catch(() => {});
+    pushToast({ icon: '🏆', title: `운영진이라 업적 ${added.length}개를 모두 달성했어요`, sub: '업적 칭호도 전부 달 수 있어요', tone: 'mango' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asAdmin]);
 
-  useEffect(() => {
-    // 과일 피아노 plays its own notes, so no music under it; drawing gets the calm music box
-    const track: TrackName | null =
-      screen === 'piano'
-        ? null
-        : screen === 'memory-play' || screen === 'draw'
-          ? 'memory'
-          : screen === 'lobby' || screen === 'memory-setup'
-            ? 'lobby'
-            : screen;
-    music.play(track);
-  }, [screen]);
-
-  useEffect(() => {
-    music.duck(gamePaused);
-  }, [gamePaused]);
-
-  // ───────── settings ─────────
+  // ───────── settings & look ─────────
 
   const updateSettings = (next: GameSettings) => {
-    setSettings(next);
-    writeJSON(SETTINGS_KEY, next);
+    data.commitSettings(next);
     const u = userRef.current;
     if (u) cloudWrite((api) => api.saveUserSettings(u.uid, next)).catch(() => {});
   };
@@ -380,63 +315,6 @@ export default function App() {
   // A changed nickname / avatar / title / frame shows up on the player's leaderboard entries
   // shortly after (debounced, so flipping through titles makes one update)
   const lookTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** What friends see on my card (same public name as the boards) */
-  const cardRef = useRef({ name: '', avatar: '', level: 1, achievements: 0, best: {} as Partial<Record<GameType, number>>, title: '', frame: '', photo: '', verified: false });
-  cardRef.current = {
-    name: rankWhoRef.current.name,
-    avatar: rankWhoRef.current.avatar,
-    title: rankWhoRef.current.title ?? '',
-    frame: rankWhoRef.current.frame ?? '',
-    photo: rankWhoRef.current.photo ?? '',
-    verified: !!rankWhoRef.current.verified,
-    level: level.level,
-    achievements: achievementCount,
-    best: Object.fromEntries(RANKED_GAMES.map((g) => [g, stats[bestKey(g)]])) as Partial<Record<GameType, number>>,
-  };
-
-  const refreshFriendBadge = useCallback(() => {
-    const u = userRef.current;
-    if (!u) return;
-    friendsApi()
-      .then((api) => api.pendingCount(u.uid))
-      .then((n) => userRef.current?.uid === u.uid && setFriendBadge(n))
-      .catch(() => {});
-  }, []);
-
-  // Create or refresh my public card a moment after changes (the rules allow one write per 2 s)
-  const playerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const schedulePlayerSync = useCallback(() => {
-    if (playerTimer.current) clearTimeout(playerTimer.current);
-    playerTimer.current = setTimeout(() => {
-      const u = userRef.current;
-      if (!u) return;
-      const c = cardRef.current;
-      friendsApi()
-        .then((api) => api.ensurePlayer(u.uid, { ...c, title: c.title || undefined, frame: c.frame || undefined, photo: c.photo || undefined }))
-        .then((code) => userRef.current?.uid === u.uid && setMyCode(code))
-        .catch((err) => console.warn('Failed to update the player card:', err));
-    }, 3000);
-  }, []);
-
-  // New friend requests and gifts: checked in the lobby when a window closes, when the app
-  // comes back to the front, and every minute while it stays open
-  useEffect(() => {
-    if (screen === 'lobby' && modal === null) refreshFriendBadge();
-  }, [screen, modal, refreshFriendBadge]);
-
-  useEffect(() => {
-    if (!user) return;
-    const onFront = () => document.visibilityState === 'visible' && refreshFriendBadge();
-    const timer = setInterval(onFront, 60_000);
-    document.addEventListener('visibilitychange', onFront);
-    window.addEventListener('focus', onFront);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onFront);
-      window.removeEventListener('focus', onFront);
-    };
-  }, [user, refreshFriendBadge]);
-
   const scheduleLookSync = () => {
     schedulePlayerSync();
     if (lookTimer.current) clearTimeout(lookTimer.current);
@@ -444,14 +322,13 @@ export default function App() {
       const u = userRef.current;
       if (!u) return;
       rankApi()
-        .then((api) => api.syncLook(u.uid, rankWhoRef.current))
+        .then((api) => api.syncLook(u.uid, lookRef.current))
         .catch((err) => console.warn('Failed to refresh leaderboard look:', err));
     }, 2500);
   };
 
   const updateProfile = (next: PlayerProfile) => {
-    setProfile(next);
-    saveProfile(next);
+    data.commitProfile(next);
     const u = userRef.current;
     if (u) {
       cloudWrite((api) => api.saveProfileCustom(u.uid, next)).catch(() => {});
@@ -460,56 +337,32 @@ export default function App() {
   };
 
   // The Google photo goes onto the boards and the card after sign-in (or when it changes)
-  const boardPhoto = rankWhoRef.current.photo ?? '';
+  const boardPhoto = lookRef.current.photo ?? '';
   useEffect(() => {
     if (user && boardPhoto) scheduleLookSync();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, boardPhoto]);
 
-  // ───────── friends: online / last seen ─────────
-
-  // While the app is in front, say "still here" about once a minute; friends see online / last
-  // seen from it. Turned off in the settings, the record is removed instead.
-  const showPresence = settings.showPresence !== false;
+  // The admin check comes back after sign-in: then the blue check (and a worn 운영진 title or
+  // frame) can go on the boards and the card
   useEffect(() => {
-    const uid = user?.uid;
-    if (!uid) return;
-    if (!showPresence) {
-      friendsApi()
-        .then((api) => api.clearPresence(uid))
-        .catch(() => {});
-      return;
-    }
-    let last = 0;
-    const beat = () => {
-      if (document.hidden || Date.now() - last < PRESENCE_EVERY_MS - 5000) return;
-      last = Date.now();
-      friendsApi()
-        .then((api) => api.touchPresence(uid))
-        .catch(() => {});
-    };
-    beat();
-    const timer = setInterval(beat, PRESENCE_EVERY_MS);
-    document.addEventListener('visibilitychange', beat);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', beat);
-    };
-  }, [user?.uid, showPresence]);
+    if (asAdmin) scheduleLookSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asAdmin]);
 
   // ───────── friends: coin gifts ─────────
 
-  /** Sync my coins up first, send in one transaction, then take the new totals back */
+  /** Sync my coins up first, send in one transaction (never tried twice), then take the new totals back */
   const sendCoins = async (to: string, amount: number): Promise<SendResult> => {
     const u = userRef.current;
     if (!u) return 'error';
     try {
       await cloudWrite(async (api) => {
-        if (!asAdmin) await api.pushMergedStats(u.uid, statsRef.current);
+        if (!asAdmin) await api.pushMergedStats(u.uid, data.freshStats());
         const f = await friendsApi();
         await f.sendCoins(u.uid, to, amount, asAdmin);
-        if (!asAdmin) commitStats(await api.pushMergedStats(u.uid, statsRef.current));
-      });
+        if (!asAdmin) commitStats(mergeStats(statsRef.current, await api.pushMergedStats(u.uid, statsRef.current)));
+      }, true);
       playSound('star', settings);
       return 'ok';
     } catch (err) {
@@ -524,11 +377,11 @@ export default function App() {
     const u = userRef.current;
     if (!u) return 0;
     const total = await cloudWrite(async (api) => {
-      await api.pushMergedStats(u.uid, statsRef.current);
+      await api.pushMergedStats(u.uid, data.freshStats());
       const f = await friendsApi();
       let sum = 0;
       for (const id of ids) sum += await f.claimGift(u.uid, id);
-      commitStats(await api.pushMergedStats(u.uid, statsRef.current));
+      commitStats(mergeStats(statsRef.current, await api.pushMergedStats(u.uid, statsRef.current)));
       return sum;
     });
     if (total > 0) playSound('levelup', settings);
@@ -536,82 +389,51 @@ export default function App() {
     return total;
   };
 
-  // ───────── streak reminders ─────────
-
-  const toggleReminders = async (on: boolean) => {
-    const u = userRef.current;
-    if (!u || remindersBusy) return;
-    setRemindersBusy(true);
-    try {
-      const api = await remindersApi();
-      if (!on) {
-        await api.disableReminders(u.uid);
-        setRemindersOn(false);
-        pushToast({ icon: '🔕', title: '연속 출석 알림을 껐어요' });
-        return;
-      }
-      const result = await api.enableReminders(u.uid, loadStreak());
-      if (result === 'on') {
-        setRemindersOn(true);
-        pushToast({ icon: '🔔', title: '연속 출석 알림을 켰어요', sub: '그날 아직 안 했으면 저녁 8시에 알려 드려요', tone: 'melon' });
-      } else if (result === 'denied') {
-        pushToast({ icon: '🔕', title: '알림이 꺼져 있어요', sub: '브라우저 설정에서 이 사이트의 알림을 허용해 주세요', tone: 'berry' });
-      } else {
-        pushToast({ icon: '⚠️', title: '알림을 켜지 못했어요', sub: '잠시 뒤에 다시 해 주세요', tone: 'berry' });
-      }
-    } catch {
-      pushToast({ icon: '⚠️', title: '알림을 켜지 못했어요', tone: 'berry' });
-    } finally {
-      setRemindersBusy(false);
-    }
-  };
-
-  // 운영진 have every achievement; new ones get added the next time an admin signs in
-  useEffect(() => {
-    const u = userRef.current;
-    if (!asAdmin || !u) return;
-    const added = unlockMany(ACHIEVEMENT_DEFINITIONS.map((a) => a.id));
-    if (!added.length) return;
-    bumpAchievements();
-    cloudWrite((api) => api.saveAchievements(u.uid, getUnlockedAchievements())).catch(() => {});
-    pushToast({ icon: '🏆', title: `운영진이라 업적 ${added.length}개를 모두 달성했어요`, sub: '업적 칭호도 전부 달 수 있어요', tone: 'mango' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asAdmin]);
-
-  // The admin check comes back after sign-in: then the blue check (and a worn 운영진 title or
-  // frame) can go on the boards and the card
-  useEffect(() => {
-    if (asAdmin) scheduleLookSync();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asAdmin]);
-
   // ───────── puzzle stages ─────────
 
   const handleStageClear = (no: number, stars: number) => {
-    const next = mergeStageProgress(stageProgressRef.current, { [no]: stars });
-    if (next[no] === stageProgressRef.current[no]) return;
-    stageProgressRef.current = next;
-    setStageProgress(next);
-    saveStageProgress(next);
+    const next = mergeStageProgress(data.stagesRef.current, { [no]: stars });
+    if (next[no] === data.stagesRef.current[no]) return;
+    data.commitStages(next);
     const u = userRef.current;
     if (u) cloudWrite((api) => api.saveStages(u.uid, next)).catch(() => {});
   };
 
   // ───────── shop ─────────
 
-  const saveBought = (inv: Inventory) => {
-    inventoryRef.current = inv;
-    setInventory(inv);
-    saveInventory(inv);
+  const saveBought = (inv: typeof inventory) => {
+    data.commitInventory(inv);
     const u = userRef.current;
     if (u) cloudWrite((api) => api.saveInventory(u.uid, inv)).catch(() => {});
   };
 
-  /** Admins don't pay: their coins are unlimited */
-  const buyItem = (item: ShopItem) => {
-    const stats0 = statsRef.current;
-    if (!forSale(item) || inventoryRef.current[item.id] || (!asAdmin && coinBalance(stats0) < item.price)) return;
-    saveBought({ ...inventoryRef.current, [item.id]: new Date().toISOString() });
+  /**
+   * Signed in, a purchase goes through the cloud first: the balance is checked there with every
+   * device's spending, and the item and the payment are saved together. Admins don't pay.
+   */
+  const buyItem = async (item: ShopItem) => {
+    const s0 = data.freshStats();
+    if (!forSale(item) || inventoryRef.current[item.id] || (!asAdmin && coinBalance(s0) < item.price)) return;
+    const at = new Date().toISOString();
+    const u = userRef.current;
+    if (u && !asAdmin) {
+      try {
+        const cloud = await cloudWrite((api) => api.buyInCloud(u.uid, s0, item.id, item.price, at), true);
+        commitStats(mergeStats(statsRef.current, cloud));
+        data.commitInventory({ ...inventoryRef.current, [item.id]: at });
+      } catch (err) {
+        const short = (err as Error)?.message === 'coins';
+        pushToast(
+          short
+            ? { icon: '🪙', title: '코인이 모자라요', sub: '다른 기기에서 쓴 코인까지 합쳐 계산했어요', tone: 'berry' }
+            : { icon: '⚠️', title: '사지 못했어요', sub: '인터넷 연결을 확인하고 다시 해 주세요', tone: 'berry' }
+        );
+        return;
+      }
+    } else {
+      saveBought({ ...inventoryRef.current, [item.id]: at });
+      if (!asAdmin) commitStats({ ...s0, coinsSpent: s0.coinsSpent + item.price });
+    }
     playSound('levelup', settings);
     pushToast({
       icon: asAdmin ? '🎁' : '🛍️',
@@ -619,10 +441,6 @@ export default function App() {
       sub: '바로 사용해 보세요!',
       tone: 'mango',
     });
-    if (asAdmin) return;
-    commitStats({ ...stats0, coinsSpent: stats0.coinsSpent + item.price });
-    const u = userRef.current;
-    if (u) cloudWrite((api) => api.pushMergedStats(u.uid, statsRef.current)).catch(() => {});
   };
 
   /** Admins: everything in the shop at once */
@@ -646,469 +464,334 @@ export default function App() {
     else updateSettings({ ...settings, [kind]: id });
   };
 
-  // ───────── auth & cloud sync ─────────
+  // ───────── 진열장 ─────────
 
-  /** Admins' gifts as ownerGifts/{uid} lists them now; a new one gets a toast */
-  const takeGifts = useCallback(
-    (ids: string[]) => {
-      const next = ids.filter(isOwnerGiftId);
-      const before = loadOwnerGifts();
-      if (next.some((id) => !before.includes(id)))
-        pushToast({ icon: '🌈', title: '프리즘 테두리를 받았어요', sub: '운영진의 선물이에요 · 상점 테두리에 있어요', tone: 'grape' });
-      setOwnerGifts(next);
-      saveOwnerGifts(next);
-    },
-    [pushToast]
-  );
+  /** Fruit met in the 도감 and achievements unlocked: what can go on show */
+  const showcaseChoices = (): ShowcaseItem[] => {
+    const found = new Set(foundCodex({ stats, unlocked, mastery, level: level.level }));
+    const ids = [...CODEX.filter((e) => found.has(e.id)).map((e) => e.id), ...ACHIEVEMENT_DEFINITIONS.filter((a) => unlocked[a.id]).map((a) => a.id)];
+    return ids.map(showcaseItem).filter((x): x is ShowcaseItem => !!x);
+  };
 
-  /** An admin changed the look (profile.modAt): this device keeps it from now on */
-  const takeAdminLook = useCallback(
-    (custom: PlayerProfile, modAt: string) => {
-      setProfile(custom);
-      saveProfile(custom);
-      saveProfileMod(modAt);
-      // Not for an old change seen on a new device
-      if (Date.now() - Date.parse(modAt) < 7 * 86_400_000)
-        pushToast({ icon: '🛡️', title: '운영진이 프로필을 바꿨어요', sub: '프로필에서 다시 바꿀 수 있어요', tone: 'grape' });
-    },
-    [pushToast]
-  );
+  const changeShowcase = (ids: string[]) => {
+    const next = cleanShowcase(ids);
+    updateSettings({ ...settings, showcase: next });
+    if (next.length >= SHOWCASE_MAX) handleUnlockAchieve('showcase_set');
+    // Friends see it on my card a moment later
+    schedulePlayerSync();
+  };
 
-  /** Merge this device's data with the signed-in user's cloud data. */
-  const syncCloud = useCallback(
-    async (u: User) => {
-      try {
-        const cloud = await cloudWrite((api) => api.loadUserData(u));
-
-        // Settings: values saved in the cloud win, local ones fill the gaps
-        const nextSettings = { ...settingsRef.current, ...cloud.settings };
-        setSettings(nextSettings);
-        writeJSON(SETTINGS_KEY, nextSettings);
-        if (Object.keys(cloud.settings).length === 0) cloudWrite((api) => api.saveUserSettings(u.uid, nextSettings)).catch(() => {});
-
-        // Nickname / avatar / title: the cloud wins when set, otherwise keep this device's choice.
-        // After an admin changed them the cloud look counts as it is, even fields put back to empty
-        const local = loadProfile();
-        const adminLook = !!cloud.modAt && cloud.modAt !== loadProfileMod();
-        const mergedProfile = adminLook
-          ? cloud.custom
-          : {
-              nickname: cloud.custom.nickname || local.nickname,
-              avatar: cloud.custom.avatar || local.avatar,
-              title: cloud.custom.title || local.title,
-              frame: cloud.custom.frame || local.frame,
-            };
-        if (adminLook) takeAdminLook(cloud.custom, cloud.modAt);
-        setProfile(mergedProfile);
-        saveProfile(mergedProfile);
-        if (
-          mergedProfile.nickname !== cloud.custom.nickname ||
-          mergedProfile.avatar !== cloud.custom.avatar ||
-          mergedProfile.title !== cloud.custom.title ||
-          mergedProfile.frame !== cloud.custom.frame
-        ) {
-          cloudWrite((api) => api.saveProfileCustom(u.uid, mergedProfile)).catch(() => {});
-        }
-
-        // Puzzle stages: best stars from both sides
-        const mergedStages = mergeStageProgress(stageProgressRef.current, cloud.stages);
-        stageProgressRef.current = mergedStages;
-        setStageProgress(mergedStages);
-        saveStageProgress(mergedStages);
-        if (Object.entries(mergedStages).some(([k, v]) => (cloud.stages[k] || 0) < v)) {
-          cloudWrite((api) => api.saveStages(u.uid, mergedStages)).catch(() => {});
-        }
-
-        // Shop items: union of both sides
-        const mergedInv = mergeInventory(inventoryRef.current, cloud.inventory);
-        inventoryRef.current = mergedInv;
-        setInventory(mergedInv);
-        saveInventory(mergedInv);
-        if (Object.keys(mergedInv).some((id) => !(id in cloud.inventory))) {
-          cloudWrite((api) => api.saveInventory(u.uid, mergedInv)).catch(() => {});
-        }
-        cloudApi()
-          .then((api) => api.loadOwnerGifts(u.uid))
-          .then(takeGifts)
-          .catch((err) => console.warn('Failed to load the owner gifts:', err));
-
-        // Achievements: union of both sides
-        const { merged, cloudOutdated } = mergeAchievements(cloud.achievements);
-        if (cloudOutdated) cloudWrite((api) => api.saveAchievements(u.uid, merged)).catch(() => {});
-        bumpAchievements();
-
-        // Stats: field-wise max, pushed back up atomically
-        commitStats(mergeStats(statsRef.current, cloud.statistics));
-        cloudWrite((api) => api.pushMergedStats(u.uid, statsRef.current))
-          .then((s) => commitStats(mergeStats(statsRef.current, s)))
-          .catch((err) => console.warn('Failed to merge stats:', err));
-      } catch (err) {
-        console.warn('Failed to load user cloud data:', err);
-        pushToast({ icon: '⚠️', title: '클라우드 동기화에 실패했어요', tone: 'berry' });
-      }
-    },
-    [commitStats, pushToast, cloudWrite, takeAdminLook, takeGifts]
-  );
-
-  // An admin may change the look while the app stays open: look again when it comes back to the
-  // front (at most every 3 minutes; the sign-in sync just did)
-  useEffect(() => {
-    if (!user) return;
-    let last = Date.now();
-    const check = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < 180_000) return;
-      last = Date.now();
-      cloudApi()
-        .then((api) => Promise.all([api.loadCloudLook(user.uid), api.loadOwnerGifts(user.uid)]))
-        .then(([look, gifts]) => {
-          if (userRef.current?.uid !== user.uid) return;
-          takeGifts(gifts);
-          if (look.modAt && look.modAt !== loadProfileMod()) takeAdminLook(look.custom, look.modAt);
-        })
-        .catch(() => {});
-    };
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('focus', check);
-    return () => {
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('focus', check);
-    };
-  }, [user, takeAdminLook, takeGifts]);
+  // ───────── sign-in, sign-out, leaving ─────────
 
   /** Last week's #1 on any game earns the 주간 챔피언 title (kept as the latest winning week) */
-  const checkChampion = useCallback(
-    (u: User) => {
-      const week = kstWeek() - 1;
-      if (statsRef.current.lastChampionWeek >= week) return;
-      rankApi()
-        .then((api) => api.championsOfWeek(week))
-        .then((champs) => {
-          const won = GAME_ORDER.filter((g) => champs[g]?.uid === u.uid);
-          if (!won.length || statsRef.current.lastChampionWeek >= week) return;
-          commitStats({ ...statsRef.current, lastChampionWeek: week });
-          cloudWrite((api) => api.pushMergedStats(u.uid, statsRef.current)).catch(() => {});
-          pushToast({
-            icon: '👑',
-            title: `지난주 ${won.map((g) => GAMES[g].short).join(' · ')} 1위!`,
-            sub: "'주간 챔피언' 칭호를 받았어요",
-            tone: 'mango',
-          });
-        })
-        .catch((err) => console.warn('Failed to check weekly champions:', err));
-    },
-    [commitStats, cloudWrite, pushToast]
-  );
+  const checkChampion = (u: User) => {
+    const week = kstWeek() - 1;
+    if (statsRef.current.lastChampionWeek >= week) return;
+    rankApi()
+      .then((api) => api.championsOfWeek(week))
+      .then((champs) => {
+        const won = GAME_ORDER.filter((g) => champs[g]?.uid === u.uid);
+        if (!won.length || statsRef.current.lastChampionWeek >= week) return;
+        commitStats({ ...statsRef.current, lastChampionWeek: week });
+        cloudWrite((api) => api.pushMergedStats(u.uid, statsRef.current)).catch(() => {});
+        pushToast({ icon: '👑', title: `지난주 ${won.map((g) => GAMES[g].short).join(' · ')} 1위!`, sub: "'주간 챔피언' 칭호를 받았어요", tone: 'mango' });
+      })
+      .catch((err) => console.warn('Failed to check weekly champions:', err));
+  };
 
-  // Kept once loaded so the Google popup opens straight from the click (no await before it)
-  const authApiRef = useRef<AuthApi | null>(null);
-
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    let cancelled = false;
-    loadAuthApi().then((authApi) => {
-      if (cancelled) return;
-      authApiRef.current = authApi;
-      unsubscribe = authApi.onAuthStateChanged(authApi.auth, (u) => {
-        setUser(u);
-        setIsAdmin(false);
-        if (!u) return;
-        // A newer Google photo from a sign-in on another device: fetch the account again
-        u.reload()
-          .then(() => authApi.auth.currentUser?.uid === u.uid && setUserTick((t) => t + 1))
-          .catch(() => {});
-        syncCloud(u);
-        wakeScoreServer();
-        schedulePlayerSync();
-        refreshFriendBadge();
-        if (loadReminderState().on) remindersApi().then((api) => api.refreshReminders(u.uid, loadStreak())).catch(() => {});
-        rankApi()
-          .then((api) => api.adminRole(u.email))
-          .then((role) => {
-            if (authApi.auth.currentUser?.uid !== u.uid) return;
-            setIsAdmin(role !== null);
-          })
-          .catch(() => {});
-        checkChampion(u);
-      });
+  onSignInRef.current = (u: User) => {
+    wakeScoreServer();
+    schedulePlayerSync();
+    refreshFriendBadge();
+    refreshReminders(u.uid);
+    syncCloud(u).then(() => {
+      if (userRef.current?.uid !== u.uid) return;
+      checkChampion(u);
+      settleTournament(u);
+      checkFriendRewards(u);
+      redeemInvite(u);
     });
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
+  };
+
+  // Links: a friend challenge (#c=...) or a friend's invite (#invite=CODE)
+  useEffect(() => {
+    const check = () => {
+      const c = takeChallengeFromUrl();
+      if (c) setIncomingChallenge(c);
+      if (takeInviteFromUrl()) {
+        const u = userRef.current;
+        if (u) redeemInvite(u);
+        else pushToast({ icon: '💌', title: '친구의 초대 링크로 오셨어요', sub: '로그인하면 친구 신청이 자동으로 가요', tone: 'melon' });
+      }
     };
-  }, [syncCloud, checkChampion]);
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLogin = async () => {
-    try {
-      const authApi = authApiRef.current ?? (await loadAuthApi());
-      await authApi.signInWithPopup(authApi.auth, authApi.googleProvider);
+    const result = await login();
+    if (result.success) {
       playSound('victory', settings);
       setModal(null);
       pushToast({ icon: '👋', title: '로그인했어요', sub: '이제 기록이 클라우드에 저장돼요', tone: 'melon' });
-      return { success: true };
-    } catch (err: any) {
-      console.warn('Google sign-in failed:', err);
-      let error = '로그인 중 오류가 발생했어요.';
-      if (err?.code === 'auth/popup-closed-by-user') error = '로그인 창이 닫혔어요. 다시 시도해 주세요.';
-      else if (err?.code === 'auth/popup-blocked') error = '팝업이 차단됐어요. 브라우저에서 팝업을 허용해 주세요.';
-      else if (err?.code === 'auth/cancelled-popup-request') error = '이전 로그인 요청이 취소됐어요.';
-      else if (err?.code === 'auth/network-request-failed') error = '네트워크 연결을 확인해 주세요.';
-      else if (err?.code === 'auth/unauthorized-domain')
-        error = '이 주소에서는 아직 Google 로그인을 쓸 수 없어요. 게스트로 플레이해도 이 기기에 기록이 저장돼요.';
-      return { success: false, error };
     }
+    return result;
+  };
+
+  /** Forget the account on this device (signed out or left) */
+  const forgetAccount = () => {
+    data.wipeLocal();
+    clearBestGhost();
+    resetFriends();
+    setActiveDuel(null);
+    setModal(null);
   };
 
   const handleLogout = async () => {
     // Reminders belong to this account; removing them needs the sign-in, so do it first
     const leaving = userRef.current;
-    if (leaving && loadReminderState().on) {
-      await remindersApi()
-        .then((api) => api.disableReminders(leaving.uid))
-        .catch(() => {});
-      setRemindersOn(false);
-    }
-    try {
-      const authApi = authApiRef.current ?? (await loadAuthApi());
-      await authApi.signOut(authApi.auth);
-    } catch (err) {
-      console.warn('Sign out failed:', err);
-      return;
-    }
+    if (leaving) await disableReminders(leaving.uid);
+    if (!(await logout())) return;
     // Don't let this account's progress leak into the next one on this device
-    clearLocalProgress();
-    clearDays();
-    daysRef.current = {};
-    setDays({});
-    resetAchievements();
-    bumpAchievements();
-    commitStats({ ...EMPTY_STATS });
-    const blank = { nickname: '', avatar: '', title: '', frame: '' };
-    clearInventory();
-    inventoryRef.current = {};
-    setInventory({});
-    setOwnerGifts([]);
-    saveProfileMod('');
-    clearStageProgress();
-    stageProgressRef.current = {};
-    setStageProgress({});
-    setProfile(blank);
-    saveProfile(blank);
-    historyRef.current = [];
-    setHistory([]);
-    setModal(null);
-    setMyCode('');
-    setFriendBadge(0);
+    forgetAccount();
     pushToast({ icon: '👋', title: '로그아웃했어요' });
   };
 
-  // ───────── game events ─────────
-
-  // Achievements unlocked together (e.g. at the end of a round) share one toast
-  const pendingAchRef = useRef<Achievement[]>([]);
-  // Achievements unlocked during the current round, listed on the result card
-  const roundAchRef = useRef<string[]>([]);
-
-  const flushAchievementToasts = useCallback(() => {
-    const list = pendingAchRef.current;
-    pendingAchRef.current = [];
-    if (list.length === 0) return;
-    playSound('victory', settingsRef.current);
-    if (list.length === 1) {
-      pushToast({ icon: list[0].icon, title: list[0].title, sub: `업적 달성! +${XP.achievement} XP`, tone: 'mango' });
-    } else {
-      pushToast({ icon: '🏆', title: `업적 ${list.length}개 달성!`, sub: `+${XP.achievement * list.length} XP`, tone: 'mango' });
+  /**
+   * 회원 탈퇴: Google confirms it's the player, then their records go (boards, card, friends,
+   * gifts, duels, the account's data) and finally the sign-in itself.
+   */
+  const handleDeleteAccount = async (): Promise<'ok' | 'cancelled' | 'error'> => {
+    const u = userRef.current;
+    if (!u) return 'error';
+    const who = await confirmIdentity();
+    if (who !== 'ok') return who;
+    await disableReminders(u.uid);
+    pauseCloud(true);
+    try {
+      const api = await accountApi();
+      const report = await api.deleteAccountData(u.uid, data.daysRef.current);
+      if (report.failed > 0) console.warn(`Leaving: ${report.failed} records could not be removed`);
+    } catch (err) {
+      console.warn('Deleting the account data failed:', err);
+      pauseCloud(false);
+      return 'error';
     }
-  }, [pushToast]);
+    const gone = await deleteSignIn();
+    if (!gone) await logout();
+    forgetAccount();
+    pauseCloud(false);
+    pushToast({ icon: '👋', title: '탈퇴했어요', sub: '그동안 함께해 줘서 고마워요', tone: 'melon' });
+    return 'ok';
+  };
 
-  const handleUnlockAchieve = useCallback(
-    (id: string) => {
-      unlockAchievement(id, (ach) => {
-        pendingAchRef.current.push(ach);
-        roundAchRef.current.push(`${ach.icon} ${ach.title}`);
-        if (pendingAchRef.current.length === 1) setTimeout(flushAchievementToasts, 60);
+  // ───────── a round ─────────
+
+  const handleRoundChange = useCallback(
+    (active: boolean) => {
+      if (active) {
+        roundAchRef.current = [];
+        lastTrackRef.current = null;
+        // Signed in: the score server notes when the round began, and checks it when the score comes in
         const u = userRef.current;
-        if (u) cloudWrite((api) => api.saveAchievements(u.uid, getUnlockedAchievements())).catch(() => {});
-        bumpAchievements();
-      });
+        const game = SCREEN_GAME[screenRef.current];
+        if (u && game && GAMES[game].ranked !== false) startScoredRound(game, () => u.getIdToken());
+      } else endScoredRound();
+      setRoundActive(active);
     },
-    [flushAchievementToasts, cloudWrite]
+    [userRef]
   );
 
-  const handleRoundChange = useCallback((active: boolean) => {
-    if (active) {
-      roundAchRef.current = [];
-      // Signed in: the score server notes when the round began, and checks it when the score comes in
-      const u = userRef.current;
-      const game = SCREEN_GAME[screenRef.current];
-      if (u && game && GAMES[game].ranked !== false) startScoredRound(game, () => u.getIdToken());
-    } else endScoredRound();
-    setRoundActive(active);
-  }, []);
-
-  // Rounds the score server couldn't check yet (it was asleep or the device offline) wait on the
-  // device; they're sent again every couple of minutes until they reach the boards
-  const flushingRef = useRef(false);
-  const flushPendingRef = useRef(async () => {});
-  flushPendingRef.current = async () => {
-    const u = userRef.current;
-    if (!u || flushingRef.current) return;
-    const mine = pendingClaims().filter((c) => c.uid === u.uid);
-    if (!mine.length) return;
-    flushingRef.current = true;
-    try {
-      const api = await rankApi();
-      for (const claim of mine) {
-        const verdict = await askProof(claim, () => u.getIdToken());
-        if (verdict && 'later' in verdict) break; // still asleep: next time
-        dropClaim(claim);
-        if (verdict && 'proof' in verdict) {
-          await api.submitScore(u.uid, claim.game, rankWhoRef.current, claim.score, verdict.proof);
-          pushToast({ icon: '🏆', title: `${GAMES[claim.game].name} ${claim.score.toLocaleString('ko-KR')}점이 랭킹에 올라갔어요`, tone: 'mango' });
+  /** Post a round to the boards (the score server checks it first), then look up the places */
+  const postScore = (u: User, result: GameResult) => {
+    const request = ++rankRequest.current;
+    const score = Math.max(0, Math.round(result.score));
+    const game = result.game;
+    const who = lookRef.current;
+    setRank({ game, status: 'pending' });
+    rankApi()
+      .then(async (api) => {
+        const verdict = await proveRound(result, u.uid, () => u.getIdToken());
+        if (verdict && 'rejected' in verdict) {
+          console.warn('The score server did not accept this round:', verdict.rejected);
+          if (request === rankRequest.current) setRank({ game, status: 'rejected' });
+          return;
         }
-      }
-    } catch (err) {
-      console.warn('Failed to send a saved round:', err);
-    } finally {
-      flushingRef.current = false;
-    }
+        if (verdict && 'later' in verdict) {
+          // The server didn't answer (asleep, offline): the round waits here and goes up shortly
+          queueClaim(verdict.later);
+          wakeScoreServer();
+          setTimeout(() => flushPending.current(), 60_000);
+          if (request === rankRequest.current) setRank({ game, status: 'queued' });
+          return;
+        }
+        const proof = verdict && 'proof' in verdict ? verdict.proof : undefined;
+        const best = await api.submitScore(u.uid, game, who, score, proof);
+        // The season board goes separately: a failure there never holds up the others
+        api.submitSeasonScore(u.uid, game, who, score, proof).catch((err) => console.warn('Season board:', err));
+        const [day, all] = await Promise.all([api.rankOf(game, 'day', best.day), api.rankOf(game, 'all', best.all)]);
+        if (request === rankRequest.current) setRank({ game, status: 'done', day, all });
+      })
+      .catch((err) => {
+        console.warn('Failed to post score to the leaderboard:', err);
+        if (request === rankRequest.current) setRank({ game, status: 'error' });
+      });
   };
-  useEffect(() => {
-    if (!user) return;
-    const run = () => {
-      if (document.visibilityState === 'visible') flushPendingRef.current();
-    };
-    run();
-    const timer = setInterval(run, 2 * 60_000);
-    document.addEventListener('visibilitychange', run);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', run);
-    };
-  }, [user]);
+
+  /** A duel round: my score (and 과일 점프 run) goes in once; the result card shows where it stands */
+  const finishDuel = (u: User, result: GameResult): GameReward['duel'] => {
+    const active = activeDuelRef.current;
+    if (!active || active.duel.game !== result.game || result.stage) return null;
+    const { duel, name } = active;
+    const other = duel.users.find((x) => x !== u.uid) ?? '';
+    if (u.uid in duel.scores) return null;
+    const theirs = typeof duel.scores[other] === 'number' ? duel.scores[other] : null;
+    const mine = Math.max(0, Math.round(result.score));
+    const track = result.game === 'jump' && lastTrackRef.current ? encodeGhost(lastTrackRef.current) : undefined;
+    // The duel doc takes ghost runs up to 65536 letters; a longer run goes without one
+    const ghost = track && track.length <= 65_536 ? track : undefined;
+    markDuelSeen(duel.id);
+    duelApi()
+      .then((api) => api.submitDuelScore(duel.id, u.uid, mine, ghost))
+      .then((saved) => {
+        if (saved && activeDuelRef.current?.duel.id === duel.id) setActiveDuel({ duel: saved, name });
+      })
+      .catch((err) => {
+        console.warn('Failed to send the duel score:', err);
+        pushToast({ icon: '⚠️', title: '대결 점수를 보내지 못했어요', sub: '인터넷 연결을 확인해 주세요', tone: 'berry' });
+      });
+    if (theirs !== null && mine > theirs) handleUnlockAchieve('duel_win');
+    return { name, theirs };
+  };
 
   /** Called once per finished round. Returns the rewards for the result screen. */
-  const handleGameComplete = useCallback(
-    (result: GameResult): GameReward => {
-      const prev = statsRef.current;
-      const prevBest = prev[bestKey(result.game)];
-      const achievements = countUnlocked();
+  const handleGameComplete = (result: GameResult): GameReward => {
+    // Another tab may have saved progress meanwhile: settle on top of the freshest numbers
+    const prev = data.freshStats();
+    const achievementsBefore = countUnlocked();
+    const codexBefore = foundCodex({
+      stats: prev,
+      unlocked: getUnlockedAchievements(),
+      mastery: masteryMap(prev),
+      level: levelInfo(computeXp(prev, achievementsBefore)).level,
+    });
 
-      const { state: nextDaily, completed, stampEarned } = applyDaily(loadDaily(), result);
-      saveDaily(nextDaily);
-      setDaily(nextDaily);
+    const days = recordDay(data.daysRef.current, result);
+    data.setDays(days);
+    const s = settleRound(
+      {
+        stats: prev,
+        daily: loadDaily(),
+        streak: loadStreak(),
+        history: data.historyRef.current,
+        achievements: achievementsBefore,
+        isAdmin: asAdminRef.current,
+        days,
+      },
+      result
+    );
+    data.commitDaily(s.daily);
+    data.setStreak(s.streak);
+    commitStats(s.stats);
+    const { replay: _replay, ...played } = result;
+    data.setHistory(pushHistory(data.historyRef.current, { ...played, at: Date.now(), best: s.reward.newBest }));
 
-      const { state: nextStreak, extended } = bumpStreak(loadStreak());
-      setStreak(nextStreak);
+    const u = userRef.current;
+    if (u) {
+      cloudWrite((api) => api.recordCloudResult(u.uid, result, { stamp: s.reward.stamp, streak: s.streak.count, coins: s.coins, special: s.special, claims: s.claims }))
+        .then(({ stats: cloud, voided }) => {
+          commitStats(mergeStats(statsRef.current, cloud));
+          if (voided > 0)
+            pushToast({ icon: '🔁', title: `코인 ${voided.toLocaleString('ko-KR')}개는 빠졌어요`, sub: '오늘 받을 보상을 다른 기기에서 이미 받았어요' });
+        })
+        .catch((err) => console.warn('Failed to save game result:', err));
+      // Counted in the admin stats (rounds and play time per day)
+      communityApi()
+        .then((api) => api.recordActivity(u.uid, result.seconds))
+        .catch((err) => console.warn('Failed to record activity:', err));
+      schedulePlayerSync();
+      // Played today: no reminder tonight
+      refreshReminders(u.uid, s.streak);
+    }
 
-      const newBest = !result.stage && result.score > 0 && result.score > prevBest;
-      // Level-up coins come with the round's (players only: admins have unlimited coins)
-      const levelBefore = levelInfo(computeXp(prev, achievements)).level;
-      const levelAfter = levelInfo(computeXp(applyResult(prev, result, stampEarned, nextStreak.count, 0), achievements)).level;
-      let levelCoins = 0;
-      if (!asAdminRef.current) for (let l = levelBefore + 1; l <= levelAfter; l++) levelCoins += levelUpCoins(l);
-      const unlockedItems = SHOP_ITEMS.filter((i) => i.level && i.level > levelBefore && i.level <= levelAfter).map((i) => i.name);
-      const coins = coinsFor(result, { newBest, stamp: stampEarned, firstToday: extended }) + levelCoins;
-      const next = applyResult(prev, result, stampEarned, nextStreak.count, coins);
-      commitStats(next);
+    // Leaderboards
+    if (u && Math.round(result.score) > 0 && !result.stage && GAMES[result.game].ranked !== false) postScore(u, result);
+    else setRank(null);
 
-      const { replay: _replay, ...played } = result;
-      historyRef.current = pushHistory(historyRef.current, { ...played, at: Date.now(), best: newBest });
-      daysRef.current = recordDay(daysRef.current, result);
-      setDays(daysRef.current);
-      setHistory(historyRef.current);
+    // Friend challenge and duel outcomes
+    const ch = activeChallengeRef.current;
+    const challenge = ch && ch.g === result.game ? { name: ch.n, target: ch.sc, won: result.score > ch.sc } : null;
+    if (challenge?.won) handleUnlockAchieve('challenge_win');
+    const duel = u ? finishDuel(u, result) : null;
 
-      const before = levelInfo(computeXp(prev, achievements));
-      const after = levelInfo(computeXp(next, achievements));
+    // Achievements the round's progress earns, then 도감 friends met
+    for (const id of s.unlock) handleUnlockAchieve(id);
+    const codexAfter = foundCodex({
+      stats: s.stats,
+      unlocked: getUnlockedAchievements(),
+      mastery: masteryMap(s.stats),
+      level: levelInfo(computeXp(s.stats, countUnlocked())).level,
+    });
+    if (codexAfter.length >= Math.ceil(CODEX_COUNT / 2)) handleUnlockAchieve('codex_half');
+    if (codexAfter.length >= CODEX_COUNT) handleUnlockAchieve('codex_all');
 
-      const u = userRef.current;
-      if (u) {
-        cloudWrite((api) => api.recordCloudResult(u.uid, result, stampEarned, nextStreak.count, coins))
-          .then((cloud) => commitStats(mergeStats(statsRef.current, cloud)))
-          .catch((err) => console.warn('Failed to save game result:', err));
-        // Counted in the admin stats (rounds and play time per day)
-        communityApi()
-          .then((api) => api.recordActivity(u.uid, result.seconds))
-          .catch((err) => console.warn('Failed to record activity:', err));
-        schedulePlayerSync();
-        // Played today: no reminder tonight
-        if (loadReminderState().on) remindersApi().then((api) => api.refreshReminders(u.uid, nextStreak)).catch(() => {});
-      }
+    return {
+      ...s.reward,
+      achievements: [...roundAchRef.current],
+      challenge,
+      codex: newlyFound(codexBefore, codexAfter),
+      duel,
+    };
+  };
 
-      // Leaderboards: post the round, then look up today's and the all-time place
-      const request = ++rankRequest.current;
-      const rankScore = Math.max(0, Math.round(result.score));
-      if (u && rankScore > 0 && !result.stage && GAMES[result.game].ranked !== false) {
-        const game = result.game;
-        const who = rankWhoRef.current;
-        setRank({ game, status: 'pending' });
-        rankApi()
-          .then(async (api) => {
-            // The score server checks the round first; its proof goes on the board entries
-            const verdict = await proveRound(result, u.uid, () => u.getIdToken());
-            if (verdict && 'rejected' in verdict) {
-              console.warn('The score server did not accept this round:', verdict.rejected);
-              if (request === rankRequest.current) setRank({ game, status: 'rejected' });
-              return;
-            }
-            if (verdict && 'later' in verdict) {
-              // The server didn't answer (asleep, offline): the round waits here and goes up shortly
-              queueClaim(verdict.later);
-              wakeScoreServer();
-              setTimeout(() => flushPendingRef.current(), 60_000);
-              if (request === rankRequest.current) setRank({ game, status: 'queued' });
-              return;
-            }
-            const proof = verdict && 'proof' in verdict ? verdict.proof : undefined;
-            const best = await api.submitScore(u.uid, game, who, rankScore, proof);
-            const [day, all] = await Promise.all([api.rankOf(game, 'day', best.day), api.rankOf(game, 'all', best.all)]);
-            if (request === rankRequest.current) setRank({ game, status: 'done', day, all });
-          })
-          .catch((err) => {
-            console.warn('Failed to post score to the leaderboard:', err);
-            if (request === rankRequest.current) setRank({ game, status: 'error' });
-          });
-      } else {
-        setRank(null);
-      }
+  // 과일 점프 ghost: a duel friend's run, or my own best run when the setting is on
+  const jumpGhost = useMemo(() => {
+    if (screen !== 'jump') return null;
+    const d = activeDuel?.duel;
+    if (d && d.game === 'jump') {
+      const other = d.users.find((x) => x !== user?.uid) ?? '';
+      return decodeGhost(d.ghosts[other]);
+    }
+    return settings.ghost !== false ? (loadBestGhost()?.track ?? null) : null;
+    // A new round reads the newest best run
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, gameKey, activeDuel?.duel.id, settings.ghost, user?.uid]);
 
-      // Friend challenge outcome
-      const ch = activeChallengeRef.current;
-      const challenge = ch && ch.g === result.game ? { name: ch.n, target: ch.sc, won: result.score > ch.sc } : null;
-      if (challenge?.won) handleUnlockAchieve('challenge_win');
+  const handleGhost = (track: GhostTrack, score: number) => {
+    lastTrackRef.current = track;
+    if (activeDuelRef.current) return;
+    if (score > (loadBestGhost()?.score ?? 0)) saveBestGhost(track, score);
+  };
 
-      // Progress achievements (shown on this round's result card)
-      const unlockIf = (cond: boolean, id: string) => cond && handleUnlockAchieve(id);
-      unlockIf(after.level >= 5, 'level_5');
-      unlockIf(after.level >= 10, 'level_10');
-      unlockIf(next.missionStamps >= 1, 'stamp_1');
-      unlockIf(next.missionStamps >= 10, 'stamp_10');
-      unlockIf(nextStreak.count >= 3, 'streak_3');
-      unlockIf(nextStreak.count >= 7, 'streak_7');
-      unlockIf(nextStreak.count >= 30, 'streak_30');
-      unlockIf(result.game === 'suika' && result.score >= 10000, 'suika_10000');
-      unlockIf(result.game === 'suika' && result.score >= 100000, 'suika_100000');
-
-      return {
-        xpGained: after.xp - before.xp,
-        newBest,
-        prevBest,
-        levelUp: after.level > before.level ? after.level : null,
-        missions: completed.map((m) => m.text),
-        streak: extended && nextStreak.count > 1 ? nextStreak.count : null,
-        achievements: [...roundAchRef.current],
-        stamp: stampEarned,
-        challenge,
-        coins,
-        levelReward: levelCoins > 0 || unlockedItems.length ? { coins: levelCoins, items: unlockedItems } : null,
-      };
-    },
-    [commitStats, handleUnlockAchieve, cloudWrite]
-  );
+  // Duels finished while I wasn't playing them: the result once, and the achievement for a win
+  useEffect(() => {
+    const u = user;
+    if (!u || !duels.length) return;
+    const seen = new Set(seenDuels());
+    for (const d of duels) {
+      if (d.status !== 'done' || seen.has(d.id) || !(u.uid in d.scores)) continue;
+      markDuelSeen(d.id);
+      const state = duelState(d, u.uid);
+      if (state === 'won') handleUnlockAchieve('duel_win');
+      pushToast({
+        icon: state === 'won' ? '⚔️' : state === 'draw' ? '🤝' : '🎯',
+        title: `${GAMES[d.game].short} 대결 결과: ${state === 'won' ? '이겼어요!' : state === 'draw' ? '비겼어요' : '졌어요'}`,
+        sub: '친구 창의 대결에서 볼 수 있어요',
+        tone: state === 'won' ? 'mango' : 'soda',
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duels, user?.uid]);
 
   // ───────── navigation ─────────
 
   const goTo = (next: ScreenType) => {
-    if (next === 'lobby' || next === 'memory-setup') setActiveChallenge(null);
+    if (next === 'lobby' || next === 'memory-setup') {
+      setActiveChallenge(null);
+      setActiveDuel(null);
+    }
     setIsPaused(false);
     setRoundActive(false);
     setScreen(next);
@@ -1131,9 +814,21 @@ export default function App() {
   /** quick = skip the start card ("한 판 더") */
   const playGame = (g: GameType, quick = false) => {
     setActiveChallenge(null);
+    setActiveDuel(null);
     setAutoStart(quick);
     setGameKey((k) => k + 1);
     goTo(GAMES[g].screen);
+    if (!tutorialSeen(g)) setTutorialGame(g);
+  };
+
+  /** Open a game on a fixed seed (a challenge link or a duel) */
+  const openSeeded = (g: GameType) => {
+    setModal(null);
+    setAutoStart(false);
+    setGameKey((k) => k + 1);
+    setIsPaused(false);
+    setRoundActive(false);
+    setScreen(GAMES[g].screen);
     if (!tutorialSeen(g)) setTutorialGame(g);
   };
 
@@ -1141,24 +836,50 @@ export default function App() {
     const c = incomingChallenge;
     if (!c) return;
     setIncomingChallenge(null);
-    setModal(null);
-    setAutoStart(false);
-    setGameKey((k) => k + 1);
-    if (c.g === 'memory') {
-      if (c.m) setMemoryCfg(c.m);
-      setScreen('memory-play');
-    } else {
-      setScreen(GAMES[c.g].screen);
-    }
-    setIsPaused(false);
-    setRoundActive(false);
+    setActiveDuel(null);
+    if (c.g === 'memory' && c.m) setMemoryCfg(c.m);
+    openSeeded(c.g);
     setActiveChallenge(c);
-    if (!tutorialSeen(c.g)) setTutorialGame(c.g);
   };
 
-  // A challenge is played on its sender's difficulty (old 과일 자르기 links had none: they were 중간)
-  const dashLock = activeChallenge?.g === 'dash' ? activeChallenge.d : undefined;
-  const sliceLock = activeChallenge?.g === 'slice' ? (activeChallenge.d ?? 'normal') : undefined;
+  /** Play a duel (my turn in one a friend started, or one I just started) */
+  const playDuel = (duel: Duel, name: string) => {
+    setActiveChallenge(null);
+    openSeeded(duel.game);
+    setActiveDuel({ duel, name });
+  };
+
+  /** Ask a friend to a duel and play my turn right away */
+  const startDuel = async (friendUid: string, name: string, game: DuelGame): Promise<'ok' | 'limit' | 'error'> => {
+    const u = userRef.current;
+    if (!u) return 'error';
+    const seed = randomSeed();
+    const d: Difficulty | undefined = game === 'dash' ? settings.dashDifficulty : game === 'slice' ? settings.sliceDifficulty : undefined;
+    try {
+      const id = await duelApi().then((api) => api.createDuel(u.uid, friendUid, game, seed, d));
+      playDuel(
+        { id, from: u.uid, to: friendUid, users: [u.uid, friendUid].sort(), game, seed, ...(d ? { d } : {}), status: 'open', scores: {}, ghosts: {}, at: Date.now() },
+        name
+      );
+      return 'ok';
+    } catch (err) {
+      if ((err as Error)?.message === 'limit') return 'limit';
+      console.warn('Failed to start a duel:', err);
+      return 'error';
+    }
+  };
+
+  // A challenge or duel is played on its sender's seed and difficulty (old 과일 자르기 links had none: they were 중간)
+  const seedFor = (g: GameType) =>
+    activeChallenge?.g === g ? activeChallenge.s : activeDuel?.duel.game === g ? activeDuel.duel.seed : undefined;
+  const lockedDifficulty: Difficulty | undefined =
+    activeChallenge?.g === 'dash'
+      ? activeChallenge.d
+      : activeChallenge?.g === 'slice'
+        ? (activeChallenge.d ?? 'normal')
+        : activeDuel && (activeDuel.duel.game === 'dash' || activeDuel.duel.game === 'slice')
+          ? activeDuel.duel.d
+          : undefined;
 
   const challengeApi = {
     active: activeChallenge,
@@ -1169,24 +890,31 @@ export default function App() {
         sc: Math.round(score),
         n: player.shareName ?? player.name,
         m: game === 'memory' ? memoryCfg : undefined,
-        d: game === 'dash' ? (dashLock ?? settings.dashDifficulty) : game === 'slice' ? (sliceLock ?? settings.sliceDifficulty) : undefined,
+        d:
+          game === 'dash'
+            ? ((activeChallenge?.g === 'dash' ? lockedDifficulty : undefined) ?? settings.dashDifficulty)
+            : game === 'slice'
+              ? ((activeChallenge?.g === 'slice' ? lockedDifficulty : undefined) ?? settings.sliceDifficulty)
+              : undefined,
       }),
   };
-
-  // A downloaded update reloads the page only in an idle lobby (no window open, no round)
 
   const rankCtx = {
     result: rank,
     signedIn: !!user,
     feedback: () => setModal('feedback'),
-    open: (g: GameType) => {
+    open: (g: GameType, period: RankPeriod = 'day') => {
       setRankGame(g);
+      setRankPeriod(period);
       setModal('leaderboard');
     },
   };
 
   const openModal = (id: ModalId) => {
-    if (id === 'leaderboard') setRankGame(RANKED_GAMES.find((g) => g === history[0]?.game) ?? 'suika');
+    if (id === 'leaderboard') {
+      setRankGame(RANKED_GAMES.find((g) => g === data.history[0]?.game) ?? 'suika');
+      setRankPeriod('day');
+    }
     if (id === 'credits') {
       try {
         const count = parseInt(localStorage.getItem('credit_view_count') || '0') + 1;
@@ -1199,13 +927,17 @@ export default function App() {
     setModal(id);
   };
 
+  const viewPlayer = (id: string) => {
+    setViewUid(id);
+    setModal('player');
+  };
+
   // ESC: close the open window first, otherwise toggle pause mid-round
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (incomingChallenge) {
-        setIncomingChallenge(null);
-      } else if (tutorialGame) {
+      if (incomingChallenge) setIncomingChallenge(null);
+      else if (tutorialGame) {
         markSeen(tutorialGame);
         setTutorialGame(null);
       } else if (modal) setModal(null);
@@ -1225,22 +957,11 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [isPlaying]);
 
-  // New day → new missions
-  useEffect(() => {
-    const refresh = () => setDaily((d) => (d.date === todayKey() ? d : loadDaily()));
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, []);
-
   // ───────── data reset ─────────
 
   const resetAllAchievements = () => {
     resetAchievements();
-    bumpAchievements();
+    data.bumpAchievements();
     const u = userRef.current;
     if (u) cloudWrite((api) => api.saveAchievements(u.uid, {})).catch(() => {});
   };
@@ -1248,19 +969,18 @@ export default function App() {
   const resetAllRecords = () => {
     clearLocalProgress();
     clearDays();
-    daysRef.current = {};
-    setDays({});
+    data.setDays({});
     commitStats({ ...EMPTY_STATS });
-    historyRef.current = [];
-    setHistory([]);
+    data.setHistory([]);
+    clearBestGhost();
     const u = userRef.current;
     if (u) cloudWrite((api) => api.resetCloudStats(u.uid)).catch(() => {});
   };
 
   // ───────── render ─────────
 
-  const gameCommon = {
-    // Card backs, blades and runners only apply while owned (signing out empties the inventory)
+  const common = {
+    // Card backs, blades, runners and skins only apply while owned (signing out empties the inventory)
     settings: {
       ...settings,
       cardBack: owned[settings.cardBack] ? settings.cardBack : '',
@@ -1275,12 +995,14 @@ export default function App() {
     onExit: () => goTo('lobby'),
   };
 
+  const closeModal = () => setModal(null);
+
   return (
     <PlayerContext.Provider value={player}>
     <ChallengeContext.Provider value={challengeApi}>
     <RankContext.Provider value={rankCtx}>
     <div className="flex h-dvh w-full flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
-      <ToastHost toast={toasts[0]} />
+      <ToastHost toast={toast} />
 
       <Navbar
         screen={screen}
@@ -1315,140 +1037,43 @@ export default function App() {
                     player={player}
                     streak={streakNow}
                     stats={stats}
-                    history={history}
-                    daily={daily}
+                    history={data.history}
+                    daily={data.daily}
                     level={level}
                     achievementCount={achievementCount}
                     coins={coins}
                     friendBadge={friendBadge}
                     onPlay={playGame}
                     onOpen={openModal}
+                    onOpenBoard={rankCtx.open}
                   />
                 )}
 
                 {screen === 'memory-setup' && (
-                  <MemorySetup
-                    initial={memoryCfg}
-                    settings={settings}
-                    onStart={startMemory}
-                    onBack={() => goTo('lobby')}
-                    onHelp={() => setTutorialGame('memory')}
-                  />
+                  <MemorySetup initial={memoryCfg} settings={settings} onStart={startMemory} onBack={() => goTo('lobby')} onHelp={() => setTutorialGame('memory')} />
                 )}
 
-                {screen === 'memory-play' && (
-                  <MemoryGameBoard
-                    key={gameKey}
-                    {...memoryCfg}
-                    {...gameCommon}
-                    onRetry={restartGame}
-                    onChangeSetup={() => goTo('memory-setup')}
-                    seed={activeChallenge?.g === 'memory' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.memory = seed)}
-                  />
-                )}
-
-                {screen === 'suika' && (
-                  <SuikaGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.suikaHighScore}
-                    unlimitedItems={asAdmin}
-                    onHelp={() => setTutorialGame('suika')}
-                    seed={activeChallenge?.g === 'suika' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.suika = seed)}
-                  />
-                )}
-
-                {screen === 'dash' && (
-                  <FruitDashGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.dashHighScore}
-                    onChangeDifficulty={(d) => updateSettings({ ...settings, dashDifficulty: d })}
-                    onHelp={() => setTutorialGame('dash')}
-                    seed={activeChallenge?.g === 'dash' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.dash = seed)}
-                    lockedDifficulty={dashLock}
-                  />
-                )}
-                {screen === 'puzzle' && (
-                  <PuzzleGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    best={stats.puzzleHighScore}
-                    onHelp={() => setTutorialGame('puzzle')}
-                    seed={activeChallenge?.g === 'puzzle' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.puzzle = seed)}
-                    stageProgress={stageProgress}
-                    onStageClear={handleStageClear}
-                  />
-                )}
-                {screen === 'slice' && (
-                  <FruitSliceGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.sliceHighScore}
-                    onChangeDifficulty={(d) => updateSettings({ ...settings, sliceDifficulty: d })}
-                    onHelp={() => setTutorialGame('slice')}
-                    seed={activeChallenge?.g === 'slice' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.slice = seed)}
-                    lockedDifficulty={sliceLock}
-                  />
-                )}
-                {screen === 'piano' && (
-                  <PianoGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.pianoHighScore}
-                    onHelp={() => setTutorialGame('piano')}
-                    seed={activeChallenge?.g === 'piano' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.piano = seed)}
-                  />
-                )}
-                {screen === 'jump' && (
-                  <FruitJumpGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.jumpHighScore}
-                    onHelp={() => setTutorialGame('jump')}
-                    seed={activeChallenge?.g === 'jump' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.jump = seed)}
-                  />
-                )}
-                {screen === 'juice' && (
-                  <FruitJuiceGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.juiceHighScore}
-                    onHelp={() => setTutorialGame('juice')}
-                    seed={activeChallenge?.g === 'juice' ? activeChallenge.s : undefined}
-                    onRoundSeed={(seed: string) => (roundSeeds.current.juice = seed)}
-                  />
-                )}
-                {screen === 'draw' && (
-                  <FruitDrawGame
-                    key={gameKey}
-                    {...gameCommon}
-                    autoStart={autoStart}
-                    dark={resolvedTheme === 'dark'}
-                    best={stats.drawHighScore}
-                    onHelp={() => setTutorialGame('draw')}
-                  />
-                )}
+                <GameScreen
+                  screen={screen}
+                  gameKey={gameKey}
+                  common={common}
+                  stats={stats}
+                  dark={resolvedTheme === 'dark'}
+                  autoStart={autoStart}
+                  unlimitedItems={asAdmin}
+                  memory={memoryCfg}
+                  seedFor={seedFor}
+                  onRoundSeed={(g, seed) => (roundSeeds.current[g] = seed)}
+                  lockedDifficulty={lockedDifficulty}
+                  onChangeDifficulty={(g, d) => updateSettings({ ...settings, [g === 'dash' ? 'dashDifficulty' : 'sliceDifficulty']: d })}
+                  onHelp={setTutorialGame}
+                  onRetry={restartGame}
+                  onChangeMemorySetup={() => goTo('memory-setup')}
+                  stageProgress={data.stages}
+                  onStageClear={handleStageClear}
+                  ghost={jumpGhost}
+                  onGhost={handleGhost}
+                />
               </Suspense>
             </motion.div>
           </AnimatePresence>
@@ -1459,7 +1084,7 @@ export default function App() {
 
       <ProfileModal
         isOpen={modal === 'profile'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         user={user}
         isAdmin={asAdmin}
         player={player}
@@ -1476,12 +1101,16 @@ export default function App() {
         onOpenAdmin={() => setModal('admin')}
         onOpenShop={() => setModal('shop')}
         onOpenTerms={() => setModal('terms')}
+        showcase={showcase}
+        showcaseChoices={showcaseChoices()}
+        onChangeShowcase={changeShowcase}
       />
-      <AchievementsModal isOpen={modal === 'achievements'} onClose={() => setModal(null)} />
-      <RecordsModal isOpen={modal === 'records'} onClose={() => setModal(null)} stats={stats} history={history} days={days} />
+      <AchievementsModal isOpen={modal === 'achievements'} onClose={closeModal} />
+      <CodexModal isOpen={modal === 'codex'} onClose={closeModal} stats={stats} level={level.level} />
+      <RecordsModal isOpen={modal === 'records'} onClose={closeModal} stats={stats} history={data.history} days={data.days} />
       <SettingsModal
         isOpen={modal === 'settings'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         settings={settings}
         loggedIn={!!user}
         isAdmin={isAdmin}
@@ -1494,24 +1123,25 @@ export default function App() {
         reminders={{ on: remindersOn, busy: remindersBusy }}
         onToggleReminders={toggleReminders}
         onOpenTerms={() => setModal('terms')}
+        onDeleteAccount={handleDeleteAccount}
       />
       <LeaderboardModal
         isOpen={modal === 'leaderboard'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         game={rankGame}
+        period={rankPeriod}
         uid={user?.uid ?? null}
         isAdmin={asAdmin}
         onLogin={() => setModal('profile')}
-        onViewPlayer={(id) => {
-          setViewUid(id);
-          setModal('player');
-        }}
+        onViewPlayer={viewPlayer}
       />
       <FriendsModal
         isOpen={modal === 'friends'}
         onClose={() => {
           setModal(null);
           refreshFriendBadge();
+          const u = userRef.current;
+          if (u) checkFriendRewards(u);
         }}
         uid={user?.uid ?? null}
         isAdmin={asAdmin}
@@ -1520,25 +1150,27 @@ export default function App() {
         onLogin={() => setModal('profile')}
         onSendCoins={sendCoins}
         onClaimGifts={claimGifts}
-        onViewPlayer={(id) => {
-          setViewUid(id);
-          setModal('player');
-        }}
+        onViewPlayer={viewPlayer}
         onChanged={refreshFriendBadge}
         onNotify={(icon, title, sub) => pushToast({ icon, title, ...(sub ? { sub } : {}), tone: icon === '⚠️' ? 'berry' : 'soda' })}
+        duels={duels}
+        onStartDuel={startDuel}
+        onPlayDuel={playDuel}
+        friendTier={stats.friendTier || 0}
       />
       <PlayerModal
         isOpen={modal === 'player'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         viewerUid={user?.uid ?? null}
         targetUid={viewUid}
         onNotify={(icon, title) => pushToast({ icon, title, tone: icon === '⚠️' ? 'berry' : 'soda' })}
         onChanged={refreshFriendBadge}
         onOpenFriends={() => setModal('friends')}
+        myBest={myBoardBest}
       />
       <ShopModal
         isOpen={modal === 'shop'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         balance={coins}
         isAdmin={asAdmin}
         owned={owned}
@@ -1556,24 +1188,24 @@ export default function App() {
         onTakeAll={takeAllItems}
         onEquip={equipItem}
       />
-      <AdminModal isOpen={modal === 'admin' && asAdmin} onClose={() => setModal(null)} adminUid={user?.uid ?? null} />
+      <AdminModal isOpen={modal === 'admin' && asAdmin} onClose={closeModal} adminUid={user?.uid ?? null} />
       <FeedbackModal
         isOpen={modal === 'feedback'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         uid={user?.uid ?? null}
-        name={rankWhoRef.current.name}
+        name={lookRef.current.name}
         onLogin={() => setModal('profile')}
         onSent={() => pushToast({ icon: '💌', title: '의견을 보냈어요', sub: '고마워요! 운영자가 꼭 읽을게요', tone: 'melon' })}
       />
-      <PatchNotesModal isOpen={modal === 'patch'} onClose={() => setModal(null)} />
-      <TermsModal isOpen={modal === 'terms'} onClose={() => setModal(null)} />
+      <PatchNotesModal isOpen={modal === 'patch'} onClose={closeModal} />
+      <TermsModal isOpen={modal === 'terms'} onClose={closeModal} />
       <CreditsModal
         isOpen={modal === 'credits'}
-        onClose={() => setModal(null)}
+        onClose={closeModal}
         me={{ player, level: level.level, plays: stats.totalPlayCount, seconds: stats.totalPlayTime }}
         onFinished={() => handleUnlockAchieve('credits_end')}
       />
-      <AppsModal isOpen={modal === 'apps'} onClose={() => setModal(null)} />
+      <AppsModal isOpen={modal === 'apps'} onClose={closeModal} />
       <ChallengeModal challenge={incomingChallenge} onAccept={acceptChallenge} onDismiss={() => setIncomingChallenge(null)} />
       <Tutorial game={tutorialGame} onClose={() => setTutorialGame(null)} />
       <PauseModal

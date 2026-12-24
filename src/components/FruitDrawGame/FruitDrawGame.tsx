@@ -18,6 +18,7 @@ import { DrawMode, MODES, MODE_ORDER } from './modes';
 import { Studio, StudioHandle, StudioStatus } from './Studio';
 import { Bg, DEFAULT_BG } from './paint';
 import { loadFree, saveFree } from './freeStore';
+import type { ArcadeGameProps } from '../../game/types';
 
 const PLAYER_ICONS = ['🍓', '🍊', '🍋', '🍏', '🫐', '🍇'];
 const MAX_PLAYERS = 6;
@@ -124,19 +125,7 @@ function fileStamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-}
+type Props = Omit<ArcadeGameProps, 'seed' | 'onRoundSeed'>;
 
 export const FruitDrawGame: React.FC<Props> = ({ settings, best, autoStart = false, isPaused, onUnlockAchieve, onGameComplete, onRoundChange, onExit, onHelp }) => {
   const [setup, setSetup] = useState<Setup>(loadSetup);

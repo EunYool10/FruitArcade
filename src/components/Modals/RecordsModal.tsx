@@ -8,6 +8,9 @@ import { Modal } from '../ui/Modal';
 import { BarChart } from '../ui/BarChart';
 import { HistoryRow } from '../HistoryRow';
 import { Emoji } from '../ui/Emoji';
+import { Meter } from '../ui/Meter';
+import { MASTERY_MAX, MASTERY_TIERS, masteryNeedText, masteryOf } from '../../utils/mastery';
+import { GAME_RECORD, bestCombo, hasRecord } from '../../utils/records';
 
 interface Props {
   isOpen: boolean;
@@ -30,7 +33,7 @@ export const RecordsModal: React.FC<Props> = ({ isOpen, onClose, stats, history,
   const FILTERS: [Filter, string][] = [['all', '전체'], ...GAME_ORDER.map((g): [Filter, string] => [g, `${GAMES[g].emoji} ${GAMES[g].short}`])];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="내 기록" subtitle="최고 기록과 최근 플레이" icon="📊" tone="soda" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title="내 기록" subtitle="최고 기록 · 숙련도 · 최근 플레이" icon="📊" tone="soda" size="lg">
       <div className="mb-3 grid grid-cols-2 gap-2">
         <div className="well px-3 py-2.5">
           <p className="text-[11px] font-bold text-ink-3">총 플레이</p>
@@ -42,28 +45,48 @@ export const RecordsModal: React.FC<Props> = ({ isOpen, onClose, stats, history,
         </div>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-3">
+      {/* Per game: best, rounds, the personal record and 숙련도 with what the next tier needs */}
+      <p className="mb-1.5 text-xs text-ink-3">
+        숙련도는 판 수와 최고 기록으로 올라가요 ({MASTERY_TIERS.slice(1)
+          .map((t) => t.name)
+          .join(' → ')}). 오를 때마다 코인을 받고, 고수와 달인은 게임 칭호를 받아요.
+      </p>
+      <ul className="divide-y divide-line rounded-2xl border border-line">
         {GAME_ORDER.map((g) => {
           const meta = GAMES[g];
+          const m = masteryOf(stats, g);
+          const unit = meta.unit ?? '점';
+          const record = hasRecord(g) ? bestCombo(stats, g) : 0;
           return (
-            <div
-              key={g}
-              className={`flex items-center gap-3 rounded-2xl border border-line p-3 sm:flex-col sm:gap-1.5 sm:px-1.5 sm:py-2.5 sm:text-center ${TONE[meta.tone].soft}`}
-            >
-              <span className={`sticker h-11 w-11 shrink-0 text-2xl sm:h-10 sm:w-10 sm:text-xl ${TONE[meta.tone].bg}`} aria-hidden="true">
+            <li key={g} className="flex items-center gap-3 px-3 py-2.5">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xl ${TONE[meta.tone].soft}`} aria-hidden="true">
                 <Emoji e={meta.emoji} />
               </span>
-              <div className="min-w-0">
-                <p className="text-sm font-bold sm:text-xs">{meta.name}</p>
-                <p className="font-display text-xl tabular-nums sm:text-base">
-                  {stats[bestKey(g)] > 0 ? `${formatNumber(stats[bestKey(g)])}${meta.unit ?? '점'}` : '기록 없음'}
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="font-bold">{meta.name}</span>
+                  <span className="text-xs text-ink-3">{formatNumber(stats[playsKey(g)])}판</span>
                 </p>
-                <p className="text-[11px] font-bold text-ink-3">{stats[playsKey(g)]}판 플레이</p>
+                <p className="flex flex-wrap gap-x-3 text-xs text-ink-2">
+                  <span>
+                    최고 <b className="tabular-nums text-ink">{stats[bestKey(g)] > 0 ? `${formatNumber(stats[bestKey(g)])}${unit}` : '-'}</b>
+                  </span>
+                  {hasRecord(g) && (
+                    <span>
+                      {GAME_RECORD[g].label} <b className="tabular-nums text-ink">{record > 0 ? `${formatNumber(record)}${GAME_RECORD[g].unit}` : '-'}</b>
+                    </span>
+                  )}
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <Meter className="h-1.5 flex-1" value={Math.round(m.progress * 100)} max={100} label={`${meta.name} 숙련도`} tone={m.tier >= MASTERY_MAX ? 'mango' : meta.tone} />
+                  <span className="shrink-0 text-[11px] text-ink-3">{m.next ? masteryNeedText(m, unit) : '최고 등급'}</span>
+                </div>
               </div>
-            </div>
+              <span className={`shrink-0 text-right text-xs font-bold ${m.tier > 0 ? TONE[meta.tone].ink : 'text-ink-3'}`}>{m.name}</span>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
       <h3 className="mb-2 mt-5 font-display text-lg">📈 최근 7일</h3>
       <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="그래프 게임 선택">

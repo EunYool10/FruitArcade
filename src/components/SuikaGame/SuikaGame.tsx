@@ -15,6 +15,7 @@ import { drawEmoji, preloadEmoji } from '../../utils/emoji';
 import { Emoji } from '../ui/Emoji';
 import { Meter } from '../ui/Meter';
 import { SUIKA_SKINS } from '../../utils/skins';
+import type { ArcadeGameProps } from '../../game/types';
 
 const FRUITS: SuikaFruitDef[] = [
   { name: '체리', emoji: '🍒', r: 17, score: 1, color: '#ff334b' },
@@ -204,23 +205,9 @@ function skinFruits(id: string): SuikaFruitDef[] {
   return list;
 }
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
+interface Props extends ArcadeGameProps {
   /** 운영진: the hammer and the shake never run out */
   unlimitedItems?: boolean;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-  /** Same seed → same fruit order (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
 }
 
 export const SuikaGame: React.FC<Props> = ({
@@ -360,7 +347,7 @@ export const SuikaGame: React.FC<Props> = ({
   // Report the finished round once
   useEffect(() => {
     if (gameState === 'OVER') {
-      setReward(onGameComplete({ game: 'suika', score, seconds: elapsedTime }));
+      setReward(onGameComplete({ game: 'suika', score, seconds: elapsedTime, combo: watermelonsRef.current }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameState]);

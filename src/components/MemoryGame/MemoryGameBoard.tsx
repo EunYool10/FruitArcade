@@ -11,6 +11,7 @@ import { formatTime } from '../../utils/format';
 import { GameFrame, Hud, HudStat, ScreenOverlay } from '../game/GameFrame';
 import { ResultCard } from '../game/ResultCard';
 import { Emoji } from '../ui/Emoji';
+import type { GameCommonProps, SeededGameProps } from '../../game/types';
 
 const FRUITS = [
   '🍎', '🍊', '🍌', '🍇', '🍓', '🍒', '🍑', '🍍', '🥝', '🍉',
@@ -54,21 +55,12 @@ function shuffle<T>(arr: T[], rand: Rng = Math.random): T[] {
   return a;
 }
 
-interface Props {
+interface Props extends GameCommonProps, SeededGameProps {
   mode: MemoryMode;
   previewTime: number;
   lifeLimit: LifeLimit;
-  settings: GameSettings;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
   onRetry: () => void;
   onChangeSetup: () => void;
-  onExit: () => void;
-  /** Same seed → same card layout (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
 }
 
 export const MemoryGameBoard: React.FC<Props> = ({
@@ -300,7 +292,7 @@ export const MemoryGameBoard: React.FC<Props> = ({
   useEffect(() => {
     if (!isGameOver) return;
     checkAchievements(isWin, score, maxCombo, timeElapsed, wrongCount);
-    setReward(onGameComplete({ game: 'memory', score, seconds: timeElapsed, won: isWin }));
+    setReward(onGameComplete({ game: 'memory', score, seconds: timeElapsed, won: isWin, combo: maxCombo }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isGameOver]);
 

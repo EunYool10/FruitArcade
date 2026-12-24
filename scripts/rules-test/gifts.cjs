@@ -22,6 +22,9 @@ const mocks = [
   { function: 'exists', args: [{ exactValue: `${D}/friendships/${pair(A, F)}` }], result: { value: true } },
   { function: 'get', args: [{ exactValue: `${D}/friendships/${pair(P, F)}` }], result: { value: { data: { status: 'accepted' } } } },
   { function: 'get', args: [{ exactValue: `${D}/friendships/${pair(A, F)}` }], result: { value: { data: { status: 'accepted' } } } },
+  // Both senders have a public card
+  { function: 'exists', args: [{ exactValue: `${D}/players/${P}` }], result: { value: true } },
+  { function: 'exists', args: [{ exactValue: `${D}/players/${A}` }], result: { value: true } },
   { function: 'exists', args: [{ anyValue: {} }], result: { value: false } },
   // The player has 1000 coins earned, 0 spent, and pays in the same write
   { function: 'get', args: [{ exactValue: `${D}/users/${P}` }], result: { value: { data: { statistics: { coinsEarned: 1000, coinsSpent: 0 } } } } },

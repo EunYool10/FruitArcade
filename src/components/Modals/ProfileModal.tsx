@@ -19,6 +19,8 @@ import { VerifiedBadge } from '../ui/VerifiedBadge';
 import { TitleTag } from '../ui/TitleTag';
 import type { ShopItem } from '../../utils/shop';
 import { ProfileEquip } from './ProfileEquip';
+import { ShowcaseEditor } from './ShowcaseEditor';
+import type { ShowcaseItem } from '../../utils/showcase';
 
 type Tab = 'avatar' | 'frame' | 'title' | 'stats';
 
@@ -45,6 +47,10 @@ interface Props {
   onOpenAdmin?: () => void;
   onOpenShop: () => void;
   onOpenTerms: () => void;
+  /** 진열장: what's on show and what may go there */
+  showcase: string[];
+  showcaseChoices: ShowcaseItem[];
+  onChangeShowcase: (ids: string[]) => void;
 }
 
 const GoogleIcon = () => (
@@ -81,6 +87,9 @@ export const ProfileModal: React.FC<Props> = ({
   onOpenAdmin,
   onOpenShop,
   onOpenTerms,
+  showcase,
+  showcaseChoices,
+  onChangeShowcase,
 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -212,6 +221,8 @@ export const ProfileModal: React.FC<Props> = ({
         </div>
         {user && <p className="mt-2 text-[11px] text-ink-3">🏆 랭킹 · 친구에게는 닉네임 · 아바타 · 칭호 · 테두리가 보여요. 기본 아바타는 Google 사진이에요.</p>}
       </section>
+
+      {user && <ShowcaseEditor value={showcase} choices={showcaseChoices} onChange={onChangeShowcase} />}
 
       <div role="tablist" aria-label="프로필 메뉴" className={`mb-3 grid gap-1.5 ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
         {tabs.map(([id, label]) => (

@@ -14,6 +14,7 @@ import { ResultCard } from '../game/ResultCard';
 import { runnerStyle } from '../../utils/shop';
 import { drawEmoji, preloadEmoji } from '../../utils/emoji';
 import { skinPiece } from '../../utils/skins';
+import type { ArcadeGameProps } from '../../game/types';
 
 const CW = 440;
 const CH = 600;
@@ -89,22 +90,8 @@ export const DASH_DIFFICULTY: Record<DashDifficulty, { label: string; sub: strin
 };
 
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
+interface Props extends ArcadeGameProps {
   onChangeDifficulty: (d: DashDifficulty) => void;
-  onHelp?: () => void;
-  /** Same seed → same falling pattern (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
   /** A challenge fixes the difficulty */
   lockedDifficulty?: DashDifficulty;
 }
@@ -271,7 +258,7 @@ export const FruitDashGame: React.FC<Props> = ({
     if (finalScore >= 500) unlock('dash_dodge_master');
     if (starsRef.current >= 5) unlock('dash_star_collector');
 
-    const r = complete({ game: 'dash', score: finalScore, seconds: finalTime });
+    const r = complete({ game: 'dash', score: finalScore, seconds: finalTime, combo: starsRef.current });
     setReward(r);
     if (r.newBest && s.celebrateEffect) celebrate();
   }, []);

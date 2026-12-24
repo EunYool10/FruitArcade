@@ -35,6 +35,7 @@ import {
 } from './engine';
 import { Emoji } from '../ui/Emoji';
 import { skinPiece } from '../../utils/skins';
+import type { ArcadeGameProps } from '../../game/types';
 
 const SWAP_MS = 170;
 const POP_MS = 220;
@@ -44,19 +45,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const SPECIAL_BADGE = { row: '↔', col: '↕', bomb: '💥' } as const;
 
-interface Props {
-  settings: GameSettings;
-  best: number;
-  isPaused: boolean;
-  autoStart?: boolean;
-  /** Same seed → same boards and refills (challenge links) */
-  seed?: string;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-  onRoundSeed?: (seed: string) => void;
+interface Props extends Omit<ArcadeGameProps, 'dark'> {
   /** Best stars per stage (stage mode) */
   stageProgress?: StageProgress;
   onStageClear?: (no: number, stars: number) => void;
@@ -150,6 +139,7 @@ export const PuzzleGame: React.FC<Props> = ({
       game: 'puzzle',
       score: scoreRef.current,
       seconds: elapsed,
+      combo: maxCombo,
       ...(st ? { stage: st.no, won: !!out?.won } : replayRef.current ? { replay: replayRef.current } : {}),
     });
     setReward(r);

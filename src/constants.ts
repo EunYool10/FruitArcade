@@ -1,6 +1,6 @@
 import { GameSettings, GameType, ScreenType } from './types';
 
-export const APP_VERSION = '3.41.1';
+export const APP_VERSION = '4.0.0';
 
 export const DEFAULT_SETTINGS: GameSettings = {
   theme: 'light',
@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   suikaSkin: '',
   showPresence: true,
   qaMode: false,
+  showcase: [],
+  ghost: true,
 };
 
 export type Tone = 'berry' | 'melon' | 'mango' | 'grape' | 'soda' | 'peach';

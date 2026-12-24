@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FRAME_CLASS, PRISM_FRAME, SHOP_ITEMS, isOwnerGiftId, isStaffId, mergeInventory, usableItems } from '../src/utils/shop';
+import { FRAME_CLASS, PRISM_FRAME, SHOP_ITEMS, isEarned, isOwnerGiftId, isStaffId, mergeInventory, usableItems } from '../src/utils/shop';
 import { SUIKA_DEFAULT, SUIKA_SKINS, skinPiece } from '../src/utils/skins';
 import { emojiSrc } from '../src/utils/emoji';
 import { AVATARS } from '../src/utils/profile';
@@ -23,7 +23,25 @@ describe('shop', () => {
   });
 
   it('fits the inventory cap in firestore.rules (200 keys) with room to spare', () => {
-    expect(SHOP_ITEMS.filter((i) => !i.staff).length).toBeLessThanOrEqual(180);
+    // Staff items, admins' gifts and earned rewards (숙련도, tournament) are never stored
+    const stored = SHOP_ITEMS.filter((i) => !i.staff && !i.gift && !isEarned(i));
+    expect(stored.length).toBeLessThanOrEqual(180);
+    const sample = Object.fromEntries(SHOP_ITEMS.map((i) => [i.id, 'x']));
+    expect(Object.keys(mergeInventory(sample, {})).length).toBe(stored.length);
+  });
+
+  it('gives 숙련도 and tournament rewards only to those who earned them', () => {
+    const earned = SHOP_ITEMS.filter((i) => isEarned(i));
+    expect(earned.length).toBeGreaterThan(0);
+    const none = usableItems({}, false, [], 1, {});
+    for (const i of earned) expect(none[i.id], i.id).toBeUndefined();
+    const champ = usableItems({}, false, [], 1, { tournamentWins: 1 });
+    expect(earned.filter((i) => i.tournament).every((i) => champ[i.id] === 'tournament')).toBe(true);
+    const master = usableItems({}, false, [], 1, { mastery: { suika: 5 } });
+    expect(master.ms5_suika).toBe('mastery');
+    expect(master.ms5_dash).toBeUndefined();
+    const admin = usableItems({}, true);
+    for (const i of earned) expect(admin[i.id], i.id).toBeDefined();
   });
 
   it('only sells ids the rules accept on boards ([a-z0-9_]{1,32})', () => {
@@ -64,10 +82,10 @@ describe('fruit skins', () => {
 });
 
 describe('achievements', () => {
-  it('fit the public card (60) and the rules map (100), with unique ids', () => {
+  it('fit the public card and the rules map (100 each) with room to spare, with unique ids', () => {
     const ids = ACHIEVEMENT_DEFINITIONS.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBeLessThanOrEqual(60);
+    expect(ids.length).toBeLessThanOrEqual(90);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9_]{1,32}$/);
   });
 });

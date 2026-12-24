@@ -10,6 +10,10 @@ interface GameCardProps {
   plays: number;
   /** The game played last */
   recent?: boolean;
+  /** 숙련도 tier name (from 새내기 up) */
+  mastery?: string;
+  /** Today's 추천 or the week's 토너먼트 game */
+  tag?: string;
   onPlay: () => void;
 }
 
@@ -17,13 +21,13 @@ interface GameCardProps {
  * One game on the shelf: its picture in a tinted square, the name, and the player's best.
  * Small on purpose, so the list stays easy to scan as more games come in.
  */
-export const GameCard: React.FC<GameCardProps> = ({ meta, best, plays, recent = false, onPlay }) => {
+export const GameCard: React.FC<GameCardProps> = ({ meta, best, plays, recent = false, mastery, tag, onPlay }) => {
   const tone = TONE[meta.tone];
   return (
     <button
       type="button"
       onClick={onPlay}
-      aria-label={`${meta.name} 플레이${recent ? ' (최근에 한 게임)' : ''}`}
+      aria-label={`${meta.name} 플레이${tag ? ` (${tag})` : ''}${recent ? ' (최근에 한 게임)' : ''}`}
       className="group flex h-full w-full min-w-0 items-center gap-3 rounded-2xl border border-line bg-surface p-2.5 text-left transition-colors hover:border-line-strong hover:bg-surface-2 active:bg-surface-3 sm:p-3"
     >
       <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl text-[1.8rem] leading-none sm:h-14 sm:w-14 sm:text-[2.1rem] ${tone.soft}`} aria-hidden="true">
@@ -32,7 +36,8 @@ export const GameCard: React.FC<GameCardProps> = ({ meta, best, plays, recent = 
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-display text-[1.05rem] leading-tight sm:text-lg">{meta.name}</span>
-          {recent && <span className={`hidden shrink-0 text-[11px] font-bold sm:inline ${tone.ink}`}>최근</span>}
+          {tag && <span className={`shrink-0 text-[11px] font-bold ${tone.ink}`}>{tag}</span>}
+          {recent && !tag && <span className={`hidden shrink-0 text-[11px] font-bold sm:inline ${tone.ink}`}>최근</span>}
         </span>
         <span className="mt-0.5 hidden truncate text-xs text-ink-3 sm:block">
           {KIND_LABEL[meta.kind]} · {meta.desc}
@@ -46,6 +51,7 @@ export const GameCard: React.FC<GameCardProps> = ({ meta, best, plays, recent = 
                 {meta.unit ?? '점'}
               </b>
               <span className="hidden text-ink-3 sm:inline"> · {formatNumber(plays)}판</span>
+              {mastery && <span className="text-ink-3"> · {mastery}</span>}
             </>
           ) : (
             <span className="text-ink-3">아직 안 해 봤어요</span>

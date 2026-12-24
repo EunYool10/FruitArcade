@@ -15,6 +15,7 @@ import { ResultCard } from '../game/ResultCard';
 import { Emoji } from '../ui/Emoji';
 import { Lap, SONGS, Song, songById, songLap, songLevel } from './songs';
 import { playNote } from './sound';
+import type { ArcadeGameProps } from '../../game/types';
 
 const CW = 440;
 const CH = 600;
@@ -289,22 +290,7 @@ interface Bit {
   life: number;
 }
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-  /** "song.random": same song, same tiles (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
-}
+type Props = ArcadeGameProps;
 
 export const PianoGame: React.FC<Props> = ({
   settings,
@@ -540,7 +526,7 @@ export const PianoGame: React.FC<Props> = ({
     setGameState('OVER');
     playSound('over', s);
     if (scoreRef.current >= 200) unlock('piano_200');
-    const r = complete({ game: 'piano', score: scoreRef.current, seconds: timeRef.current, won: lapsRef.current >= 1 });
+    const r = complete({ game: 'piano', score: scoreRef.current, seconds: timeRef.current, won: lapsRef.current >= 1, combo: lapsRef.current });
     setReward(r);
     if (r.newBest && s.celebrateEffect) celebrate();
   }, []);

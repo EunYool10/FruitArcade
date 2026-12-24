@@ -8,6 +8,7 @@ import { Modal } from '../ui/Modal';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { AdminUsers } from './AdminUsers';
 import { AdminStats } from './AdminStats';
+import { AdminScoreCheck } from './AdminScoreCheck';
 import { isOnline } from '../../utils/presence';
 
 const adminApi = () => import('../../api/adminService');
@@ -20,7 +21,7 @@ interface Props {
   adminUid: string | null;
 }
 
-type Tab = 'stats' | 'users' | 'reports' | 'feedback' | 'bans';
+type Tab = 'stats' | 'users' | 'reports' | 'check' | 'feedback' | 'bans';
 
 const REASON: Record<ReportItem['reason'], string> = { name: '부적절한 닉네임', score: '의심스러운 점수', other: '기타' };
 const KIND: Record<FeedbackItem['kind'], string> = { bug: '🐞 버그', idea: '💡 아이디어', other: '💬 기타' };
@@ -177,13 +178,14 @@ export const AdminModal: React.FC<Props> = ({ isOpen, onClose, adminUid }) => {
     { id: 'stats', icon: '📊', label: '통계' },
     { id: 'users', icon: '👥', label: '유저' },
     { id: 'reports', icon: '🚩', label: '신고', badge: stats?.openReports },
+    { id: 'check', icon: '🔎', label: '점검' },
     { id: 'feedback', icon: '💬', label: '의견', badge: stats?.newFeedback },
     { id: 'bans', icon: '🚫', label: '차단' },
   ];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="관리자" subtitle="유저 · 신고 · 의견 · 차단을 한곳에서" icon="🛡️" tone="grape" size="xl">
-      <div role="tablist" aria-label="관리 메뉴" className="grid grid-cols-5 gap-1.5 pt-2.5">
+    <Modal isOpen={isOpen} onClose={onClose} title="관리자" subtitle="유저 · 신고 · 점수 점검 · 의견 · 차단을 한곳에서" icon="🛡️" tone="grape" size="xl">
+      <div role="tablist" aria-label="관리 메뉴" className="grid grid-cols-6 gap-1.5 pt-2.5">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -359,6 +361,8 @@ export const AdminModal: React.FC<Props> = ({ isOpen, onClose, adminUid }) => {
           )}
         </div>
       )}
+
+      {tab === 'check' && <AdminScoreCheck reload={reload} adminUid={adminUid} busy={busy} onOpenUser={openUser} act={act} />}
 
       {tab === 'feedback' &&
         (!feedback ? (

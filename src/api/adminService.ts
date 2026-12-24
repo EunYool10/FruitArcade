@@ -24,7 +24,7 @@ import {
 import { db } from '../firestore';
 import { GAME_ORDER } from '../constants';
 import type { FeedbackKind, ReportReason } from './communityService';
-import { RANK_PERIODS, boardId, cleanPhoto, dayLabel, kstDay, publicName } from '../utils/ranking';
+import { SHOWN_PERIODS, boardId, cleanPhoto, dayLabel, kstDay, publicName } from '../utils/ranking';
 import { PRISM_FRAME } from '../utils/shop';
 import { maskBadWords } from '../utils/badWords';
 import type { GameType } from '../types';
@@ -251,7 +251,7 @@ export async function listUsers(): Promise<UserRow[]> {
 export async function clearBoardsOf(uid: string): Promise<void> {
   const batch = writeBatch(db);
   const now = Date.now();
-  for (const g of GAME_ORDER) for (const p of RANK_PERIODS) batch.delete(doc(db, 'leaderboards', boardId(g, p, now), 'scores', uid));
+  for (const g of GAME_ORDER) for (const p of SHOWN_PERIODS) batch.delete(doc(db, 'leaderboards', boardId(g, p, now), 'scores', uid));
   await batch.commit();
 }
 
@@ -298,7 +298,7 @@ export async function changeLook(u: UserRow, c: LookChange): Promise<void> {
   await updateDoc(doc(db, 'players', u.uid), { ...look, at: serverTimestamp() });
   // Only the boards they are on today (entries from past days and weeks keep the old look)
   const now = Date.now();
-  const refs = GAME_ORDER.flatMap((g) => RANK_PERIODS.map((p) => doc(db, 'leaderboards', boardId(g, p, now), 'scores', u.uid)));
+  const refs = GAME_ORDER.flatMap((g) => SHOWN_PERIODS.map((p) => doc(db, 'leaderboards', boardId(g, p, now), 'scores', u.uid)));
   const snaps = await Promise.all(refs.map((r) => getDoc(r)));
   await Promise.all(snaps.flatMap((snap, i) => (snap.exists() ? [updateDoc(refs[i], look)] : [])));
 }

@@ -12,6 +12,7 @@ import { StartCard } from '../game/StartCard';
 import { ResultCard } from '../game/ResultCard';
 import { skinPiece } from '../../utils/skins';
 import { Emoji } from '../ui/Emoji';
+import type { ArcadeGameProps } from '../../game/types';
 
 /** The fruit bins, in the order they open up */
 const FRUITS = ['🍓', '🍌', '🍊', '🍇', '🍋', '🍉', '🥝', '🍍'];
@@ -94,22 +95,7 @@ interface Guest {
   slot: number;
 }
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-  /** Same seed → the same guests and orders (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
-}
+type Props = ArcadeGameProps;
 
 export const FruitJuiceGame: React.FC<Props> = ({
   settings,
@@ -257,7 +243,7 @@ export const FruitJuiceGame: React.FC<Props> = ({
     playSound('over', s);
     vibrate(HAPTIC.over, s);
     if (scoreRef.current >= 1000) unlock('juice_1000');
-    const r = complete({ game: 'juice', score: scoreRef.current, seconds: Math.round(clockRef.current) });
+    const r = complete({ game: 'juice', score: scoreRef.current, seconds: Math.round(clockRef.current), combo: maxComboRef.current });
     setReward(r);
     if (r.newBest && s.celebrateEffect) celebrate();
   }, []);

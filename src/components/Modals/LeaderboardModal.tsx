@@ -3,7 +3,8 @@ import { Ban, Flag, Loader2, LogIn, RotateCcw, Shield, Trash2 } from 'lucide-rea
 import { GameType } from '../../types';
 import { GAMES, RANKED_GAMES } from '../../constants';
 import { formatNumber } from '../../utils/format';
-import { PERIOD_LABEL, RANK_PERIODS, RankEntry, RankPeriod, boardId, kstWeek, rankErrorKind, weekRangeLabel } from '../../utils/ranking';
+import { PERIOD_LABEL, SHOWN_PERIODS, RankEntry, RankPeriod, boardId, kstWeek, rankErrorKind, weekRangeLabel } from '../../utils/ranking';
+import { TOURNAMENT_PRIZES, currentSeason, seasonDaysLeft, seasonRangeLabel, tournamentDaysLeft, tournamentGame } from '../../utils/season';
 import { titleDef } from '../../utils/titles';
 import type { ReportReason } from '../../api/communityService';
 import { Modal } from '../ui/Modal';
@@ -21,6 +22,8 @@ interface Props {
   onClose: () => void;
   /** Game whose boards are shown first */
   game: GameType;
+  /** Board shown first (the week's tournament opens on 이번 주) */
+  period?: RankPeriod;
   uid: string | null;
   /** Shows moderation tools (the server rules decide what actually goes through) */
   isAdmin: boolean;
@@ -192,9 +195,9 @@ const ReportForm: React.FC<{ entry: RankEntry; onSend: (reason: ReportReason, no
   );
 };
 
-export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initialGame, uid, isAdmin, onLogin, onViewPlayer }) => {
+export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initialGame, period: initialPeriod = 'day', uid, isAdmin, onLogin, onViewPlayer }) => {
   const [game, setGame] = useState<GameType>(initialGame);
-  const [period, setPeriod] = useState<RankPeriod>('day');
+  const [period, setPeriod] = useState<RankPeriod>(initialPeriod);
   const [status, setStatus] = useState<Status>('loading');
   const [board, setBoard] = useState<Board>({ entries: [], me: null });
   const [reload, setReload] = useState(0);
@@ -214,9 +217,11 @@ export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initi
   useEffect(() => {
     if (isOpen) {
       setGame(initialGame);
+      setPeriod(initialPeriod);
+      setFame(false);
       setNotice(null);
     }
-  }, [isOpen, initialGame]);
+  }, [isOpen, initialGame, initialPeriod]);
 
   useEffect(() => setOpenRow(null), [game, period, isOpen, fame]);
 
@@ -338,13 +343,15 @@ export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initi
 
   const places = placesOf(board.entries);
   const meta = GAMES[game];
+  const tour = tournamentGame(kstWeek());
+  const season = currentSeason();
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="랭킹"
-      subtitle={isAdmin ? '🛡️ 관리자 모드 · 방패 버튼으로 기록을 관리해요' : '오늘 · 이번 주 · 전체 최고 점수'}
+      subtitle={isAdmin ? '🛡️ 관리자 모드 · 방패 버튼으로 기록을 관리해요' : '오늘 · 이번 주 · 시즌 · 전체 최고 점수'}
       icon="🏆"
       tone="mango"
       footer={
@@ -378,7 +385,7 @@ export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initi
         ))}
       </div>
       <div role="tablist" aria-label="기간" className="mb-4 flex gap-1.5">
-        {RANK_PERIODS.map((p) => (
+        {SHOWN_PERIODS.map((p) => (
           <button
             key={p}
             type="button"
@@ -407,6 +414,32 @@ export const LeaderboardModal: React.FC<Props> = ({ isOpen, onClose, game: initi
           🏛️ 명예의 전당
         </button>
       </div>
+
+      {/* The week's tournament (its weekly board) and the season the boards are in */}
+      {!fame && period === 'week' && (
+        <p className="mb-3 rounded-2xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink-2">
+          {game === tour ? (
+            <>
+              <b className="text-ink">이번 주 토너먼트 게임이에요.</b> 일요일 자정(한국 시간)에 끝나면 순위대로 상금을 받아요: 1위{' '}
+              {TOURNAMENT_PRIZES[0].coins.toLocaleString('ko-KR')} · 3위 안 {TOURNAMENT_PRIZES[1].coins} · 10위 안 {TOURNAMENT_PRIZES[2].coins} · 그 밖 {TOURNAMENT_PRIZES[3].coins}코인 ·{' '}
+              {tournamentDaysLeft()}일 남음
+            </>
+          ) : (
+            <>
+              이번 주 토너먼트는{' '}
+              <button type="button" className="font-bold text-ink underline underline-offset-2" onClick={() => setGame(tour)}>
+                {GAMES[tour].name}
+              </button>
+              예요.
+            </>
+          )}
+        </p>
+      )}
+      {!fame && period === 'season' && (
+        <p className="mb-3 rounded-2xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink-2">
+          <b className="text-ink">시즌 {season + 1}</b> · {seasonRangeLabel(season)} · {seasonDaysLeft()}일 남음. 4주마다 새 시즌이 시작돼요.
+        </p>
+      )}
 
       {notice && (
         <p

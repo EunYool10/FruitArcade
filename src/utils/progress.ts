@@ -35,6 +35,24 @@ export const EMPTY_STATS: UserStatistics = {
   lastChampionWeek: 0,
   coinsEarned: 0,
   coinsSpent: 0,
+  memoryBestCombo: 0,
+  suikaBestCombo: 0,
+  dashBestCombo: 0,
+  puzzleBestCombo: 0,
+  sliceBestCombo: 0,
+  pianoBestCombo: 0,
+  jumpBestCombo: 0,
+  juiceBestCombo: 0,
+  specialClears: 0,
+  tournamentWeek: 0,
+  tournamentWins: 0,
+  inviteBonus: 0,
+  friendTier: 0,
+  stampDay: 0,
+  specialDay: 0,
+  recDay: 0,
+  bonusDay: 0,
+  levelPaid: 0,
   lastPlayedAt: '',
 };
 
@@ -45,6 +63,10 @@ const NUMERIC_KEYS = (Object.keys(EMPTY_STATS) as (keyof UserStatistics)[]).filt
 
 export const playsKey = (g: GameType) => `${g}PlayCount` as const;
 export const bestKey = (g: GameType) => `${g}HighScore` as const;
+/** Best combo of a ranked game (과일 그리기 has none) */
+export const comboKey = (g: Exclude<GameType, 'draw'>) => `${g}BestCombo` as const;
+/** Every statistic the app knows; the cloud copy is kept to these (firestore.rules allow 40) */
+export const STAT_KEYS = Object.keys(EMPTY_STATS) as (keyof UserStatistics)[];
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -94,6 +116,10 @@ export function applyResult(stats: UserStatistics, r: GameResult, stamp = false,
   next.totalPlayTime += Math.max(0, Math.round(r.seconds));
   next[playsKey(r.game)] += 1;
   if (!r.stage) next[bestKey(r.game)] = Math.max(next[bestKey(r.game)], Math.round(r.score));
+  if (!r.stage && r.game !== 'draw' && r.combo && r.combo > 0) {
+    const k = comboKey(r.game);
+    next[k] = Math.max(Number(next[k]) || 0, Math.min(COMBO_MAX, Math.round(r.combo)));
+  }
   if (stamp) next.missionStamps += 1;
   next.bestStreak = Math.max(next.bestStreak, streak);
   next.coinsEarned += Math.max(0, Math.round(coins));
@@ -119,7 +145,10 @@ export const sameStats = (a: UserStatistics, b: UserStatistics) =>
 
 // ───────── XP & levels ─────────
 
-export const XP = { play: 20, per30s: 5, achievement: 50, stamp: 100 };
+export const XP = { play: 20, per30s: 5, achievement: 50, stamp: 100, special: 60 };
+
+/** A combo past this is a broken counter, not a record */
+export const COMBO_MAX = 9999;
 
 /** XP is derived from progress, so it never needs its own storage. */
 export function computeXp(stats: UserStatistics, achievements: number): number {
@@ -127,7 +156,8 @@ export function computeXp(stats: UserStatistics, achievements: number): number {
     stats.totalPlayCount * XP.play +
     Math.floor(stats.totalPlayTime / 30) * XP.per30s +
     achievements * XP.achievement +
-    stats.missionStamps * XP.stamp
+    stats.missionStamps * XP.stamp +
+    (stats.specialClears || 0) * XP.special
   );
 }
 

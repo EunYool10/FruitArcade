@@ -64,6 +64,7 @@ const HISTORY: [string, string, string][] = [
   ['v3.35', '2026. 10. 27.', '과일 주스 가게 · 과일 그리기'],
   ['v3.38', '2026. 11. 9.', '동네 과일가게로 새 단장'],
   ['v3.41', '2026. 11. 29.', '그리기 모드 · FREE 그림판'],
+  ['v4.0', '2026. 12. 24.', '숙련도 · 토너먼트 · 도감 · 친구 대결'],
 ];
 
 // Fruit and sparkles drifting down behind the names (fixed spots, so it looks the same every time)

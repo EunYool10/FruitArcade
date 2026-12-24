@@ -77,6 +77,8 @@ interface Props {
   reminders: { on: boolean; busy: boolean };
   onToggleReminders: (on: boolean) => void;
   onOpenTerms: () => void;
+  /** 회원 탈퇴 (signed in): Google confirms, then the account and its records go */
+  onDeleteAccount?: () => Promise<'ok' | 'cancelled' | 'error'>;
 }
 
 type BoolKey = { [K in keyof GameSettings]: GameSettings[K] extends boolean ? K : never }[keyof GameSettings];
@@ -140,7 +142,15 @@ export const SettingsModal: React.FC<Props> = ({
   reminders,
   onToggleReminders,
   onOpenTerms,
+  onDeleteAccount,
 }) => {
+  const [leaving, setLeaving] = useState<'idle' | 'busy' | 'cancelled' | 'error'>('idle');
+  const leave = async () => {
+    if (!onDeleteAccount) return;
+    setLeaving('busy');
+    const result = await onDeleteAccount();
+    setLeaving(result === 'ok' ? 'idle' : result);
+  };
   const set = <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => onUpdateSettings({ ...settings, [key]: value });
   const [tab, setTabState] = useState<Tab>(loadTab);
   const tabs = TABS.filter(([id]) => id !== 'admin' || isAdmin);
@@ -274,6 +284,7 @@ export const SettingsModal: React.FC<Props> = ({
             {toggle('comboEffect', '콤보 · 파티클', '콤보 강조와 합성 파티클')}
             {toggle('shakeEffect', '흔들림', '틀린 카드와 수박 게임 화면 흔들림')}
             {toggle('celebrateEffect', '꽃가루', '클리어와 신기록 축하')}
+            {toggle('ghost', '고스트', '과일 점프에서 내 최고 기록 달리기를 반투명하게 함께 보여 줘요')}
             {HAPTICS_SUPPORTED && toggle('haptics', '진동', '합성 · 충돌 · 오답 때 짧게 진동')}
           </Section>
           <Section icon="👀" title="보기 편하게">
@@ -372,6 +383,34 @@ export const SettingsModal: React.FC<Props> = ({
               </ConfirmButton>
             </div>
           </Section>
+          {loggedIn && onDeleteAccount && (
+            <Section icon="👋" title="회원 탈퇴">
+              <p className="text-xs text-ink-2">
+                랭킹 기록, 공개 프로필과 친구 코드, 친구 관계, 코인 선물, 친구 대결, 클라우드에 저장된 기록과 Google 로그인 연결이 모두 지워지고 되돌릴
+                수 없어요. 지우기 전에 Google 확인 창이 한 번 더 떠요.
+              </p>
+              {leaving === 'busy' ? (
+                <p role="status" className="text-sm font-bold">
+                  지우는 중이에요. 창을 닫지 말고 잠시 기다려 주세요...
+                </p>
+              ) : (
+                <ConfirmButton
+                  className="btn w-full text-berry-ink"
+                  question="정말 탈퇴할까요? 모든 기록이 지워져요."
+                  confirmLabel="탈퇴하기"
+                  onConfirm={leave}
+                >
+                  회원 탈퇴
+                </ConfirmButton>
+              )}
+              {leaving === 'cancelled' && <p className="text-xs text-ink-3">Google 확인을 닫아서 탈퇴하지 않았어요.</p>}
+              {leaving === 'error' && (
+                <p role="alert" className="text-xs font-bold text-berry-ink">
+                  탈퇴하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.
+                </p>
+              )}
+            </Section>
+          )}
           </>
         )}
         {shown === 'admin' && isAdmin && (

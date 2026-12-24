@@ -1,4 +1,6 @@
-import { GameResult } from '../types';
+import { GameResult, GameType } from '../types';
+import { GAMES, GAME_ORDER } from '../constants';
+import { MASTER_FRAME, masteryTitleId } from './mastery';
 
 // Coins and the cosmetics shop. Items only change looks, so the client keeps the books;
 // the inventory is merged across devices (union) like achievements.
@@ -25,6 +27,10 @@ export interface ShopItem {
   rgb?: boolean;
   /** Level reward: anyone at this level has it (never sold) */
   level?: number;
+  /** 숙련도 reward: owned while that game (any game when omitted) is at this tier or higher (never sold) */
+  mastery?: { game?: GameType; tier: number };
+  /** Owned once the player has won a weekly tournament (never sold) */
+  tournament?: boolean;
 }
 
 export const STAFF_PREFIX = 'staff_';
@@ -38,7 +44,10 @@ const staff = (item: Omit<ShopItem, 'price' | 'staff'>): ShopItem => ({ ...item,
 const gift = (item: Omit<ShopItem, 'price' | 'gift'>): ShopItem => ({ ...item, price: 0, gift: true });
 
 /** Sold in the shop (not the 운영진 series, not admins' gifts, not level rewards) */
-export const forSale = (item: ShopItem) => !item.staff && !item.gift && !item.level;
+export const forSale = (item: ShopItem) => !item.staff && !item.gift && !item.level && !item.mastery && !item.tournament;
+
+/** Earned by playing (level, 숙련도, tournament), never bought or stored */
+export const isEarned = (item: ShopItem | null | undefined) => !!item && (!!item.level || !!item.mastery || !!item.tournament);
 
 /** 777억: every RGB item you can buy costs this */
 export const RGB_PRICE = 77_700_000_000;
@@ -310,6 +319,23 @@ export const SHOP_ITEMS: ShopItem[] = [
   reward(70, { id: 'lv_avatar_70', kind: 'avatar', name: '트로피', icon: '🏆' }),
   reward(100, { id: 'lv_frame_100', kind: 'frame', name: '레전드 테두리' }),
   reward(100, { id: 'lv_title_100', kind: 'title', name: '전설의 과일러', icon: '🎖️' }),
+
+  // 숙련도 rewards: each game's 고수 and 달인 titles, and one frame for any 달인
+  ...GAME_ORDER.flatMap((game): ShopItem[] =>
+    ([4, 5] as const).map((tier) => ({
+      id: masteryTitleId(game, tier),
+      kind: 'title',
+      name: `${GAMES[game].short} ${tier === 5 ? '달인' : '고수'}`,
+      icon: GAMES[game].emoji,
+      price: 0,
+      mastery: { game, tier },
+    }))
+  ),
+  { id: MASTER_FRAME, kind: 'frame', name: '달인 테두리', price: 0, mastery: { tier: 5 } },
+
+  // Weekly tournament winners
+  { id: 'tour_title_champion', kind: 'title', name: '토너먼트 우승자', icon: '🥇', price: 0, tournament: true },
+  { id: 'tour_frame_champion', kind: 'frame', name: '토너먼트 테두리', price: 0, tournament: true },
 ];
 
 /**
@@ -371,6 +397,8 @@ export const FRAME_CLASS: Record<string, string> = {
   lv_frame_30: 'bg-[linear-gradient(135deg,#ffffff,#c0c7d0_45%,#6b7685)]',
   lv_frame_50: 'bg-[conic-gradient(#ffd23f,#ff5a5f,#ffd23f,#ff9f1c,#ffd23f)]',
   lv_frame_100: 'frame-legend',
+  [MASTER_FRAME]: 'bg-[repeating-conic-gradient(#1f4d2b_0_15deg,#e9c46a_15deg_30deg)]',
+  tour_frame_champion: 'bg-[repeating-conic-gradient(#b8860b_0_20deg,#fff3c4_20deg_40deg)]',
 };
 
 /** Memory card backs: background pattern + the mark in the middle */
@@ -500,20 +528,34 @@ export function mergeInventory(a: Inventory, b: Inventory): Inventory {
   const out: Inventory = {};
   for (const src of [a, b])
     for (const [id, at] of Object.entries(src))
-      if (shopItem(id) && !isStaffId(id) && !isOwnerGiftId(id) && !shopItem(id)?.level && !(id in out)) out[id] = String(at).slice(0, 40);
+      if (shopItem(id) && !isStaffId(id) && !isOwnerGiftId(id) && !isEarned(shopItem(id)) && !(id in out)) out[id] = String(at).slice(0, 40);
   return out;
 }
 
 /**
  * What the player can use: what they bought, plus the whole 운영진 series for admins, plus the
- * admins' gifts they were given and the level rewards they reached (admins have all of those)
+ * admins' gifts they were given, the level rewards they reached and what their 숙련도 and
+ * tournament wins earned (admins have all of those)
  */
-export function usableItems(inv: Inventory, isAdmin: boolean, gifts: string[] = [], level = 1): Inventory {
+export function usableItems(
+  inv: Inventory,
+  isAdmin: boolean,
+  gifts: string[] = [],
+  level = 1,
+  earned: { mastery?: Partial<Record<GameType, number>>; tournamentWins?: number } = {}
+): Inventory {
   const out: Inventory = {};
-  for (const [id, at] of Object.entries(inv)) if (!isStaffId(id) && !isOwnerGiftId(id) && !shopItem(id)?.level) out[id] = at;
+  for (const [id, at] of Object.entries(inv)) if (!isStaffId(id) && !isOwnerGiftId(id) && !isEarned(shopItem(id))) out[id] = at;
   if (isAdmin) for (const item of SHOP_ITEMS) if (item.staff) out[item.id] = 'staff';
   for (const item of SHOP_ITEMS) if (item.gift && (isAdmin || gifts.includes(item.id))) out[item.id] = 'gift';
   for (const item of SHOP_ITEMS) if (item.level && (isAdmin || level >= item.level)) out[item.id] = 'level';
+  const tiers = earned.mastery ?? {};
+  const topTier = Math.max(0, ...Object.values(tiers).map((t) => t ?? 0));
+  for (const item of SHOP_ITEMS) {
+    const m = item.mastery;
+    if (m && (isAdmin || (m.game ? (tiers[m.game] ?? 0) : topTier) >= m.tier)) out[item.id] = 'mastery';
+    if (item.tournament && (isAdmin || (earned.tournamentWins ?? 0) > 0)) out[item.id] = 'tournament';
+  }
   return out;
 }
 

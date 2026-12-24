@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Check, Gift } from 'lucide-react';
-import { ItemKind, Inventory, RUNNERS, SHOP_ITEMS, ShopItem, bladeStyle, cardBackStyle, forSale, runnerStyle } from '../../utils/shop';
+import { ItemKind, Inventory, RUNNERS, SHOP_ITEMS, ShopItem, bladeStyle, cardBackStyle, forSale, isEarned, runnerStyle } from '../../utils/shop';
+import { MASTERY_TIERS } from '../../utils/mastery';
+import { GAMES } from '../../constants';
 import { SUIKA_DEFAULT, SUIKA_SKINS } from '../../utils/skins';
 import { titleDef } from '../../utils/titles';
 import { formatCompact, formatNumber, josa } from '../../utils/format';
@@ -40,7 +42,7 @@ const TABS: [Tab, string][] = [
   ['runner', '🏃 러너'],
   ['suikaSkin', '🎨 과일 스킨'],
   ['rgb', '🌈 RGB 시리즈'],
-  ['level', '🎖️ 레벨 보상'],
+  ['level', '🎖️ 레벨·숙련도 보상'],
 ];
 
 /** The free choice at the start of each tab */
@@ -64,7 +66,7 @@ const TAB_HINT: Record<Tab, string> = {
   suikaSkin: '메모리와 그리기를 뺀 모든 게임의 과일이 다른 모양으로 바뀌어요 (크기와 점수는 그대로)',
   staff: '운영진만 쓸 수 있는 전용 시리즈예요. 테두리는 색이 계속 바뀌어요. 칭호와 테두리는 다른 사람은 랭킹에 달 수 없어요',
   rgb: '색이 계속 바뀌는 시리즈예요. 전부 각 777억 코인이고, 프리즘 테두리만 운영진 선물로 받아요',
-  level: '레벨이 오르면 저절로 생기는 보상이에요. 레벨이 오를 때마다 코인도 받아요 (일반 플레이어 최고 Lv.100)',
+  level: '플레이로만 얻는 보상이에요. 레벨(최고 Lv.100), 게임별 숙련도(고수·달인), 주간 토너먼트 우승으로 저절로 생겨요',
 };
 
 /** The RGB tab's groups, in order */
@@ -167,22 +169,31 @@ const InUse = () => (
 );
 
 /** What a card without the item says instead of a price */
-const lockLabel = (item: ShopItem) => (item.level ? `🔒 Lv.${item.level} 달성 시` : item.gift ? '🔒 선물로만 받아요' : '');
+const lockLabel = (item: ShopItem) =>
+  item.level
+    ? `🔒 Lv.${item.level} 달성 시`
+    : item.mastery
+      ? `🔒 ${item.mastery.game ? GAMES[item.mastery.game].short : '아무 게임'} 숙련도 ${MASTERY_TIERS[item.mastery.tier].name}`
+      : item.tournament
+        ? '🔒 토너먼트 우승 시'
+        : item.gift
+          ? '🔒 선물로만 받아요'
+          : '';
 
 const price = (n: number) => (n >= 1_000_000 ? formatCompact(n) : formatNumber(n));
 
 export const ShopModal: React.FC<Props> = ({ isOpen, onClose, balance, isAdmin, owned, player, equipped, onBuy, onTakeAll, onEquip }) => {
   const [tab, setTab] = useState<Tab>('frame');
   const tabs: [Tab, string][] = isAdmin ? [...TABS, ['staff', '🛡️ 운영진']] : TABS;
-  // RGB and level rewards have their own tabs; in the kind tabs they show once you have them
+  // RGB and earned rewards have their own tabs; in the kind tabs they show once you have them
   const items = SHOP_ITEMS.filter((i) =>
     tab === 'staff'
       ? i.staff
       : tab === 'rgb'
         ? i.rgb
         : tab === 'level'
-          ? !!i.level
-          : i.kind === tab && !i.staff && ((!i.gift && !i.level && !i.rgb) || owned[i.id])
+          ? isEarned(i)
+          : i.kind === tab && !i.staff && ((!i.gift && !isEarned(i) && !i.rgb) || owned[i.id])
   );
   const kindTab = tab !== 'staff' && tab !== 'rgb' && tab !== 'level';
   const missing = SHOP_ITEMS.filter((i) => forSale(i) && !owned[i.id]).length;
@@ -200,6 +211,8 @@ export const ShopModal: React.FC<Props> = ({ isOpen, onClose, balance, isAdmin, 
         <p className="text-sm font-bold">{item.rgb ? <span className="rgb-text font-black">{item.name}</span> : item.name}</p>
         {item.gift && <span className="chip h-5 bg-[#1e3a8a] px-1.5 text-[10px] text-white">🛡️ 운영진 선물</span>}
         {item.level && <span className="chip h-5 bg-grape-soft px-1.5 text-[10px]">🎖️ Lv.{item.level} 보상</span>}
+        {item.mastery && <span className="chip h-5 bg-grape-soft px-1.5 text-[10px]">🎖️ 숙련도 보상</span>}
+        {item.tournament && <span className="chip h-5 bg-mango-soft px-1.5 text-[10px]">🥇 토너먼트 보상</span>}
         {isOn ? (
           <InUse />
         ) : has ? (

@@ -17,6 +17,10 @@ export interface DailyState {
   date: string;
   progress: Record<string, number>;
   stamped: boolean;
+  /** Today's 특별 도전 is cleared (its reward was paid) */
+  special?: boolean;
+  /** Today's recommended game was played (its bonus was paid) */
+  rec?: boolean;
 }
 
 const DAILY_KEY = 'fruit_arcade_daily';
@@ -83,6 +87,12 @@ export function todayKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** A local date ('YYYY-MM-DD') as a day number, for the statistics' day markers */
+export function dayNo(key: string = todayKey()): number {
+  const [y, m, d] = key.split('-').map(Number);
+  return y && m && d ? Math.round(Date.UTC(y, m - 1, d) / 86_400_000) : 0;
+}
+
 /** One mission for three of the games, sometimes swapping one for an "any game" mission. */
 export function missionsFor(date: string): Mission[] {
   const rand = seededRandom(date);
@@ -115,7 +125,7 @@ export function loadDaily(): DailyState {
   try {
     const saved = JSON.parse(localStorage.getItem(DAILY_KEY) || 'null');
     if (saved && saved.date === date) {
-      return { date, progress: saved.progress || {}, stamped: !!saved.stamped };
+      return { date, progress: saved.progress || {}, stamped: !!saved.stamped, special: !!saved.special, rec: !!saved.rec };
     }
   } catch {
     // ignore
@@ -162,7 +172,7 @@ export function applyDaily(state: DailyState, r: GameResult) {
   const allDone = missions.every((m) => (progress[m.id] || 0) >= m.target);
   const stampEarned = allDone && !current.stamped;
   return {
-    state: { date: current.date, progress, stamped: current.stamped || allDone } as DailyState,
+    state: { ...current, progress, stamped: current.stamped || allDone } as DailyState,
     completed,
     stampEarned,
   };

@@ -9,10 +9,16 @@ import { PlayerCard } from './PlayerCard';
 import { GameCard } from './GameCard';
 import { MissionsCard } from './MissionsCard';
 import { RecentPlays } from './RecentPlays';
+import { TodayCard } from './TodayCard';
+import { CodexCard } from './CodexCard';
+import { masteryOf } from '../../utils/mastery';
+import { recommendedFor } from '../../utils/special';
+import { tournamentGame } from '../../utils/season';
+import { kstWeek } from '../../utils/ranking';
 import { applyUpdate, promptInstall, usePwa } from '../../utils/pwa';
 import { Emoji } from '../ui/Emoji';
 
-export type LobbyTarget = 'profile' | 'achievements' | 'records' | 'patch' | 'credits' | 'settings' | 'leaderboard' | 'feedback' | 'shop' | 'terms' | 'friends' | 'apps';
+export type LobbyTarget = 'profile' | 'achievements' | 'records' | 'patch' | 'credits' | 'settings' | 'leaderboard' | 'feedback' | 'shop' | 'terms' | 'friends' | 'apps' | 'codex';
 
 interface LobbyProps {
   player: PlayerView;
@@ -28,6 +34,8 @@ interface LobbyProps {
   friendBadge: number;
   onPlay: (game: GameType, quick?: boolean) => void;
   onOpen: (target: LobbyTarget) => void;
+  /** The leaderboard on one game (the week's tournament) */
+  onOpenBoard: (game: GameType, period?: 'week') => void;
 }
 
 type Kind = 'all' | GameMeta['kind'];
@@ -50,12 +58,15 @@ const CRATE_FRUIT: [string, number][] = [
   ['🍊', 8],
 ];
 
-export const Lobby: React.FC<LobbyProps> = ({ player, streak, stats, history, daily, level, achievementCount, coins, friendBadge, onPlay, onOpen }) => {
+export const Lobby: React.FC<LobbyProps> = ({ player, streak, stats, history, daily, level, achievementCount, coins, friendBadge, onPlay, onOpen, onOpenBoard }) => {
   const lastGame = history[0]?.game;
   const quick: GameType = lastGame ?? 'suika';
   const pwa = usePwa();
   const [kind, setKind] = useState<Kind>('all');
   const shown = GAME_ORDER.filter((g) => kind === 'all' || GAMES[g].kind === kind);
+  const recommended = recommendedFor(daily.date, history);
+  const tournament = tournamentGame(kstWeek());
+  const tagOf = (g: GameType) => (g === tournament ? '토너먼트' : g === recommended ? '추천' : undefined);
 
   return (
     <div className="mx-auto w-full max-w-[1080px] space-y-7 py-2 sm:space-y-9">
@@ -133,6 +144,12 @@ export const Lobby: React.FC<LobbyProps> = ({ player, streak, stats, history, da
         />
       </section>
 
+      {/* What today asks for: missions, the special challenge, the recommended game, the tournament */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <MissionsCard daily={daily} streak={streak} stamps={stats.missionStamps} onPlay={(g) => onPlay(g)} />
+        <TodayCard daily={daily} stats={stats} history={history} onPlay={(g) => onPlay(g)} onOpenTournament={onOpenBoard} />
+      </section>
+
       <section aria-labelledby="games-title">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-line">
           <h2 id="games-title" className="pb-2 font-display text-[1.6rem] leading-none">
@@ -160,14 +177,23 @@ export const Lobby: React.FC<LobbyProps> = ({ player, streak, stats, history, da
         </div>
         <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
           {shown.map((g) => (
-            <GameCard key={g} meta={GAMES[g]} best={stats[bestKey(g)]} plays={stats[playsKey(g)]} recent={g === lastGame} onPlay={() => onPlay(g)} />
+            <GameCard
+              key={g}
+              meta={GAMES[g]}
+              best={stats[bestKey(g)]}
+              plays={stats[playsKey(g)]}
+              recent={g === lastGame}
+              mastery={masteryOf(stats, g).tier > 0 ? masteryOf(stats, g).name : undefined}
+              tag={tagOf(g)}
+              onPlay={() => onPlay(g)}
+            />
           ))}
         </div>
       </section>
 
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <MissionsCard daily={daily} streak={streak} stamps={stats.missionStamps} onPlay={(g) => onPlay(g)} />
         <RecentPlays history={history} onOpenRecords={() => onOpen('records')} onPlay={(g) => onPlay(g)} />
+        <CodexCard stats={stats} level={level.level} onOpenCodex={() => onOpen('codex')} onOpenRecords={() => onOpen('records')} />
       </section>
 
       <footer className="flex flex-wrap items-center justify-center gap-x-4 pb-2 text-sm font-semibold text-ink-3">

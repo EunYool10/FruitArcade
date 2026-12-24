@@ -11,19 +11,21 @@ rules_version = '2';
 //       uid (== document id, immutable), email (string|null, immutable),
 //       createdAt (string, immutable), displayName, photoURL, lastLoginAt,
 //       nickname, avatar, title, frame (strings or null, size-limited). No other keys.
-//   - statistics: map (<= 40 keys) - play counts / high scores (older versions left extra keys)
+//   - statistics: map (<= 60 keys) - play counts / high scores / once-a-day reward markers
+//                 (older versions left extra keys)
 //   - achievements: map (<= 100 keys) - unlocked achievement id -> date
 //   - settings: map (<= 40 keys) - game settings
 //   - inventory: map (<= 200 keys) - shop item id -> purchase date (coins live in statistics; 120 items as of v3.14.0)
 //   - stages: map (<= 100 keys) - puzzle stage number -> best stars
-//   No other top-level fields and no subcollections.
+//   No other top-level fields and no subcollections. The owner may delete it (회원 탈퇴).
 //
 // Collection: leaderboards/{boardId}/scores  (public)
 // Board ID: <game>_<period>
-//   - game:   memory | suika | dash | puzzle | slice
+//   - game:   memory | suika | dash | puzzle | slice | piano | jump | juice
 //   - period: all            -> all-time board
 //             d<dayIndex>    -> daily board, days since 1970-01-01 in KST (UTC+9)
 //             w<weekIndex>   -> weekly board, Monday-start weeks since 1969-12-29 in KST
+//             s<seasonIndex> -> season board, 4 weeks each from week 2973 (Mon 2026-12-21 KST)
 // Document ID: Firebase Auth uid (one entry per player per board)
 // Fields (public, no email or Google name):
 //   - uid: string (== document id == request.auth.uid, immutable)
@@ -42,6 +44,7 @@ rules_version = '2';
 //   - proof: optional 64-char hex from the score server (server.mjs) that checked the round:
 //           SHA-256 of "<secret>|<uid>|<game>|<score>|<KST day>|<secret>". Required once
 //           config/scoreKey.enforce is true; a proof that is there must always match.
+// Players may delete their own entries (회원 탈퇴); admins any.
 //
 // Collection: bans  (moderation)
 // Document ID: uid of a player blocked from the leaderboards
@@ -79,9 +82,11 @@ rules_version = '2';
 //         staff-looking unless admin), avatar (1-16), title?, frame? (ids; staff_ only admins), photo? (as above),
 //         verified? (true, admins only),
 //         level (1-100, 999 for admins), achievements (0-100), best (map game -> best score, never above the player's
-//         all-time board entry for that game), at (== request.time)
+//         all-time board entry for that game), showcase? (list of up to 3 도감/achievement ids,
+//         the 프로필 진열장), at (== request.time)
 //
-// Collection: friendCodes  (code -> { uid }, claimed once together with the player's card)
+// Collection: friendCodes  (code -> { uid }, claimed once together with the player's card;
+//                           the owner lets it go after deleting the card)
 //
 // Collection: friendships  (one doc per pair, readable by the two players only)
 // Document ID: <smaller uid>_<larger uid>
@@ -92,6 +97,7 @@ rules_version = '2';
 // Fields: from (== auth uid), to (an accepted friend), amount (int 1..300; admins up to
 //         99999999999 = COIN_MAX in src/utils/coins.ts), day (KST day), at (== request.time), claimed (false -> true by the receiver)
 // The sender's statistics.coinsSpent must grow by the amount in the same write (admins excepted).
+// Sender or receiver may delete gifts from earlier days, or today's once their card is gone.
 //
 // Collection: presence  (when a player last had the app open: they, their friends and admins read it)
 // Document ID: uid
@@ -107,6 +113,16 @@ rules_version = '2';
 // Day ID: d<dayIndex> (KST), only today or yesterday can be written
 // Document ID: Firebase Auth uid
 // Fields: plays (int, +1 per round), seconds (int, total play time), at (== request.time)
+// The player may delete their own (회원 탈퇴).
+//
+// Collection: duels  (친구 대결, readable by the two players only)
+// Document ID: <from>_<KST day>_<n>, n = 1..10 per day
+// Fields: from (== auth uid), to (an accepted friend), users [uid, uid] (sorted), game (ranked
+//         game but memory), seed ([0-9a-z], 1-16), d? (easy | normal | hard), status (open ->
+//         done when both scores are in, or declined by the friend), scores (uid -> int, each
+//         player writes their own once), ghosts? (uid -> 과일 점프 ghost run, up to 65536 chars),
+//         at (== request.time). Players delete finished, declined or older ones; today's open
+//         ones once their card is gone.
 //
 // ===============================================================
 
@@ -241,14 +257,21 @@ service cloud.firestore {
       return (dayIndex() + 3) / 7;
     }
 
-    // Only the all-time board, today/yesterday or this/last week can be written
-    // (yesterday/last week cover rounds that end right at midnight)
+    // Seasons are 4 weeks long; season 0 began on week 2973 (Mon 2026-12-21 KST)
+    function seasonIndex() {
+      return (weekIndex() - 2973) / 4;
+    }
+
+    // Only the all-time board, today/yesterday, this/last week or this/last season can be written
+    // (yesterday/last week/last season cover rounds that end right at midnight)
     function isOpenPeriod(period) {
       return period == 'all'
         || period == 'd' + string(dayIndex())
         || period == 'd' + string(dayIndex() - 1)
         || period == 'w' + string(weekIndex())
-        || period == 'w' + string(weekIndex() - 1);
+        || period == 'w' + string(weekIndex() - 1)
+        || period == 's' + string(seasonIndex())
+        || period == 's' + string(seasonIndex() - 1);
     }
 
     function boardGame(boardId) {
@@ -279,7 +302,7 @@ service cloud.firestore {
     }
 
     function isValidBoardFormat(boardId) {
-      return boardId is string && boardId.matches('^(memory|suika|dash|puzzle|slice|piano|jump|juice)_(all|d[0-9]{1,6}|w[0-9]{1,6})$');
+      return boardId is string && boardId.matches('^(memory|suika|dash|puzzle|slice|piano|jump|juice)_(all|d[0-9]{1,6}|w[0-9]{1,6}|s[0-9]{1,4})$');
     }
 
     function isValidBoardId(boardId) {
@@ -324,7 +347,7 @@ service cloud.firestore {
       return data.keys().hasOnly(['profile', 'statistics', 'achievements', 'settings', 'inventory', 'stages'])
         && 'profile' in data
         && isValidProfile(userId, data.profile)
-        && (!('statistics' in data) || (data.statistics is map && data.statistics.size() <= 40))
+        && (!('statistics' in data) || (data.statistics is map && data.statistics.size() <= 60))
         && (!('achievements' in data) || (data.achievements is map && data.achievements.size() <= 100))
         && (!('settings' in data) || (data.settings is map && data.settings.size() <= 40))
         && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 200))
@@ -482,8 +505,9 @@ service cloud.firestore {
 
     function isValidPlayerCard(uid, data) {
       return data.keys().hasAll(['uid', 'code', 'name', 'avatar', 'level', 'achievements', 'best', 'at'])
-        && data.keys().hasOnly(['uid', 'code', 'name', 'avatar', 'level', 'achievements', 'best', 'title', 'frame', 'photo', 'verified', 'at'])
+        && data.keys().hasOnly(['uid', 'code', 'name', 'avatar', 'level', 'achievements', 'best', 'title', 'frame', 'photo', 'verified', 'showcase', 'at'])
         && data.uid == uid
+        && (!('showcase' in data) || isShowcase(data.showcase))
         && data.code is string && data.code.matches('^[A-HJ-NP-Z2-9]{8}$')
         && isPlainText(data.name, 1, 40)
         && (!isReservedName(data.name) || isAdmin())
@@ -516,6 +540,18 @@ service cloud.firestore {
         && isBestBacked(uid, data.best, 'jump')
         && isBestBacked(uid, data.best, 'juice')
         && data.at == request.time;
+    }
+
+    // 프로필 진열장 on the card: up to three 도감 or achievement ids
+    function isShowcaseId(id) {
+      return id is string && id.matches('^[a-z0-9_]{1,32}$');
+    }
+
+    function isShowcase(list) {
+      return list is list && list.size() <= 3
+        && (list.size() < 1 || isShowcaseId(list[0]))
+        && (list.size() < 2 || isShowcaseId(list[1]))
+        && (list.size() < 3 || isShowcaseId(list[2]));
     }
 
     function isFriendPair(pairId, users) {
@@ -575,6 +611,65 @@ service cloud.firestore {
         && request.resource.data.status in allowed;
     }
 
+    // The player has taken down their public card (회원 탈퇴 does that first): only then may
+    // today's gifts and open duels go, so deleting can't free a daily slot for more
+    function hasNoCard() {
+      return !exists(/databases/$(database)/documents/players/$(request.auth.uid));
+    }
+
+    function hasCard() {
+      return exists(/databases/$(database)/documents/players/$(request.auth.uid));
+    }
+
+    // "<me>_<today>_<n>": at most 10 duels a day
+    function isDuelSlot(duelId) {
+      let parts = duelId.split('_');
+      return parts.size() == 3
+        && parts[0] == request.auth.uid
+        && parts[1] == string(dayIndex())
+        && parts[2].matches('^([1-9]|10)$');
+    }
+
+    function isValidNewDuel(duelId, data) {
+      return data.keys().hasAll(['from', 'to', 'users', 'game', 'seed', 'status', 'scores', 'at'])
+        && data.keys().hasOnly(['from', 'to', 'users', 'game', 'seed', 'd', 'status', 'scores', 'at'])
+        && isDuelSlot(duelId)
+        && data.from == request.auth.uid
+        && isValidId(data.to)
+        && data.to != data.from
+        && data.users is list
+        && data.users.size() == 2
+        && data.users.hasAll([data.from, data.to])
+        && data.users[0] < data.users[1]
+        && data.game in ['suika', 'dash', 'puzzle', 'slice', 'piano', 'jump', 'juice']
+        && data.seed is string
+        && data.seed.matches('^[0-9a-z]{1,16}$')
+        && (!('d' in data) || data.d in ['easy', 'normal', 'hard'])
+        && data.status == 'open'
+        && data.scores == {}
+        && data.at == request.time;
+    }
+
+    // My score goes in once (with my 과일 점프 ghost run, if any); the second score closes the duel
+    function isDuelTurn(before, after) {
+      let me = request.auth.uid;
+      let scores = after.scores;
+      let ghosts = after.get('ghosts', {});
+      return before.status == 'open'
+        && !(me in before.scores)
+        && after.diff(before).affectedKeys().hasOnly(['scores', 'ghosts', 'status'])
+        && scores is map
+        && scores.diff(before.scores).affectedKeys().hasOnly([me])
+        && me in scores
+        && scores[me] is int
+        && scores[me] >= 0
+        && scores[me] <= maxScore(before.game)
+        && ghosts is map
+        && ghosts.diff(before.get('ghosts', {})).affectedKeys().hasOnly([me])
+        && (!(me in ghosts) || (before.game == 'jump' && ghosts[me] is string && ghosts[me].size() <= 65536))
+        && ((scores.size() == 2 && after.status == 'done') || (scores.size() == 1 && after.status == 'open'));
+    }
+
     function isValidBan(data) {
       return data.keys().hasAll(['by', 'name', 'at'])
         && data.keys().hasOnly(['by', 'name', 'at'])
@@ -631,8 +726,8 @@ service cloud.firestore {
       // Admins change the look of a player's entry (관리자 → 유저); the score stays
       allow update: if isAdminLookEdit(uid, ['name', 'avatar', 'title', 'frame', 'photo']);
 
-      // Moderation: admins remove cheated scores or bad names
-      allow delete: if isAdmin();
+      // Moderation: admins remove cheated scores or bad names; players remove their own (회원 탈퇴)
+      allow delete: if isOwner(uid) || isAdmin();
     }
 
     // Players blocked from the leaderboards (admins manage, players can see their own)
@@ -721,6 +816,8 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && !exists(/databases/$(database)/documents/players/$(request.auth.uid))
         && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.code == code;
+      // 회원 탈퇴: the owner lets the code go once their card is gone
+      allow delete: if isGoogleUser() && resource.data.uid == request.auth.uid && hasNoCard();
     }
 
     // Friend requests and friends: only the two players see or touch them
@@ -752,6 +849,7 @@ service cloud.firestore {
       allow read: if isGoogleUser() && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
       allow create: if isGoogleUser()
         && isValidGift(giftId, request.resource.data)
+        && hasCard()
         && areFriends(request.auth.uid, request.resource.data.to)
         && (isAdmin() || paysFor(request.auth.uid, request.resource.data.amount))
         && !isBanned();
@@ -760,6 +858,10 @@ service cloud.firestore {
         && resource.data.claimed == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed'])
         && request.resource.data.claimed == true;
+      // Sender or receiver remove gifts from earlier days, or any once their card is gone (회원 탈퇴)
+      allow delete: if isGoogleUser()
+        && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid)
+        && (resource.data.day < dayIndex() || hasNoCard());
       allow delete: if isAdmin();
     }
 
@@ -823,6 +925,33 @@ service cloud.firestore {
         && request.resource.data.plays == resource.data.plays + 1
         && request.resource.data.seconds >= resource.data.seconds
         && request.resource.data.seconds <= resource.data.seconds + 3600;
+      allow delete: if isOwner(uid);
+    }
+
+    // 친구 대결: both friends play the same seeded round. Only the two players see or touch it.
+    match /duels/{duelId} {
+      // resource == null: the sender checks whether today's slot is free
+      allow get: if isGoogleUser() && (resource == null || request.auth.uid in resource.data.users);
+      allow list: if isGoogleUser() && request.auth.uid in resource.data.users;
+      allow create: if isGoogleUser()
+        && isValidNewDuel(duelId, request.resource.data)
+        && hasCard()
+        && areFriends(request.auth.uid, request.resource.data.to)
+        && !isBanned();
+      allow update: if isGoogleUser()
+        && request.auth.uid in resource.data.users
+        && isDuelTurn(resource.data, request.resource.data);
+      // The friend who was asked can say no while it's open
+      allow update: if isGoogleUser()
+        && request.auth.uid == resource.data.to
+        && resource.data.status == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'declined';
+      // Finished, declined or older duels can be cleared; today's open ones only once the card is gone
+      allow delete: if isGoogleUser()
+        && request.auth.uid in resource.data.users
+        && (resource.data.status != 'open' || duelId.split('_')[1] != string(dayIndex()) || hasNoCard());
+      allow delete: if isAdmin();
     }
 
     // Default deny all other paths to prevent unauthorized access

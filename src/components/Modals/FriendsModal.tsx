@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Gift, Loader2, MoreHorizontal, Search, Share2, UserPlus, UserRound, X } from 'lucide-react';
+import { Check, Copy, Gift, Link2, Loader2, MoreHorizontal, Search, Share2, Swords, UserPlus, UserRound, X } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { AvatarFace, Framed } from '../ui/Avatar';
@@ -14,6 +14,9 @@ import { isOnline } from '../../utils/presence';
 import { isAdminLevel, levelLabel } from '../../utils/progress';
 import { COIN_MAX, GIFT_LIMITS } from '../../utils/coins';
 import type { FriendLink, Gift as GiftDoc, PublicPlayer } from '../../api/friendsService';
+import { Duel, DuelGame, duelState, isStale } from '../../utils/duel';
+import { FRIEND_REWARDS, inviteLink, nextFriendReward } from '../../utils/social';
+import { DuelPanel, DuelPicker } from './DuelPanel';
 
 const friendsApi = () => import('../../api/friendsService');
 
@@ -37,9 +40,16 @@ interface Props {
   /** Something changed (requests, gifts): refresh the badge */
   onChanged: () => void;
   onNotify: (icon: string, title: string, sub?: string) => void;
+  /** 친구 대결 (live) */
+  duels: Duel[];
+  /** Challenge a friend and play my turn right away */
+  onStartDuel: (friendUid: string, name: string, game: DuelGame) => Promise<'ok' | 'limit' | 'error'>;
+  onPlayDuel: (duel: Duel, name: string) => void;
+  /** Friend-count rewards paid so far */
+  friendTier: number;
 }
 
-type Tab = 'friends' | 'requests' | 'gifts';
+type Tab = 'friends' | 'duels' | 'requests' | 'gifts';
 
 const PLAYER_AMOUNTS = [10, 50, 100, 300];
 const ADMIN_AMOUNTS = [1_000, 10_000, 1_000_000, 100_000_000, COIN_MAX];
@@ -266,8 +276,15 @@ export const FriendsModal: React.FC<Props> = ({
   onViewPlayer,
   onChanged,
   onNotify,
+  duels,
+  onStartDuel,
+  onPlayDuel,
+  friendTier,
 }) => {
   const [tab, setTab] = useState<Tab>('friends');
+  /** Whose duel game picker is open */
+  const [duelWith, setDuelWith] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [links, setLinks] = useState<FriendLink[] | null>(null);
   const [gifts, setGifts] = useState<{ inbox: GiftDoc[]; received: GiftDoc[]; sent: GiftDoc[]; sentToday: number } | null>(null);
   const [names, setNames] = useState<Record<string, PublicPlayer | null>>({});
@@ -313,6 +330,7 @@ export const FriendsModal: React.FC<Props> = ({
     setCodeInput('');
     setSendTo(null);
     setManage(null);
+    setDuelWith(null);
     setFriendQuery('');
     load();
   }, [isOpen, load]);
@@ -421,8 +439,30 @@ export const FriendsModal: React.FC<Props> = ({
 
   const shownCode = myCode ? `${myCode.slice(0, 4)}-${myCode.slice(4)}` : '';
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  // The invite link sends the friend request by itself when the friend opens it and signs in
   const shareCode = () =>
-    navigator.share?.({ title: 'FRUIT ARCADE 친구 코드', text: `FRUIT ARCADE에서 친구해요! 내 친구 코드: ${shownCode}`, url: window.location.origin + window.location.pathname }).catch(() => {});
+    navigator
+      .share?.({ title: 'FRUIT ARCADE 친구 초대', text: `FRUIT ARCADE에서 친구해요! 이 링크로 들어와 로그인하면 친구 신청이 바로 와요. (친구 코드 ${shownCode})`, url: inviteLink(myCode) })
+      .catch(() => {});
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink(myCode));
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1500);
+    } catch {
+      // ignore
+    }
+  };
+  const nextReward = nextFriendReward(friendTier);
+  const myTurns = duels.filter((d) => duelState(d, uid) === 'mine' && !isStale(d)).length;
+  const nameFor = (id: string) => names[id]?.name ?? (links ?? []).find((l) => l.otherUid === id)?.other?.name ?? '친구';
+  const challenge = async (friendUid: string, name: string, game: DuelGame) => {
+    setBusy('duel');
+    const r = await onStartDuel(friendUid, name, game);
+    setBusy('');
+    if (r === 'limit') onNotify('⚠️', '대결은 하루에 10번까지 신청할 수 있어요');
+    else if (r === 'error') onNotify('⚠️', '대결을 시작하지 못했어요', '인터넷 연결을 확인해 주세요');
+  };
 
   const copyCode = async () => {
     try {
@@ -436,6 +476,7 @@ export const FriendsModal: React.FC<Props> = ({
 
   const tabs: [Tab, string, number][] = [
     ['friends', '👥 친구', friends.length],
+    ['duels', '⚔️ 대결', myTurns],
     ['requests', '📬 요청', incoming.length],
     ['gifts', '🎁 선물함', inbox.length],
   ];
@@ -450,14 +491,24 @@ export const FriendsModal: React.FC<Props> = ({
         <button type="button" className="btn btn-sm shrink-0" onClick={copyCode} disabled={!myCode}>
           {copied ? <Check className="h-4 w-4" strokeWidth={3} /> : <Copy className="h-4 w-4" strokeWidth={2.5} />} {copied ? '복사됨' : '복사'}
         </button>
+        <button type="button" className="btn btn-sm shrink-0" onClick={copyLink} disabled={!myCode} aria-label="초대 링크 복사">
+          {linkCopied ? <Check className="h-4 w-4" strokeWidth={3} /> : <Link2 className="h-4 w-4" strokeWidth={2.5} />}
+          <span className="hidden sm:inline">{linkCopied ? '복사됨' : '초대 링크'}</span>
+        </button>
         {canShare && (
-          <button type="button" className="btn btn-icon btn-sm shrink-0" onClick={shareCode} disabled={!myCode} aria-label="친구 코드 공유">
+          <button type="button" className="btn btn-icon btn-sm shrink-0" onClick={shareCode} disabled={!myCode} aria-label="초대 링크 공유">
             <Share2 className="h-4 w-4" strokeWidth={2.5} />
           </button>
         )}
       </div>
+      <p className="-mt-1.5 mb-3 px-1 text-[11px] text-ink-3">
+        초대 링크로 들어온 친구는 로그인하면 나에게 친구 신청이 와요.{' '}
+        {nextReward
+          ? `친구 ${nextReward.friends}명이 되면 ${nextReward.coins}코인을 받아요.`
+          : `친구 보상 ${FRIEND_REWARDS.length}개를 모두 받았어요.`}
+      </p>
 
-      <div role="tablist" aria-label="친구 메뉴" className="mb-3 grid grid-cols-3 gap-1.5">
+      <div role="tablist" aria-label="친구 메뉴" className="mb-3 grid grid-cols-4 gap-1.5">
         {tabs.map(([id, label, count]) => (
           <button
             key={id}
@@ -610,6 +661,16 @@ export const FriendsModal: React.FC<Props> = ({
                         )}
                         {manage === l.pair && (
                           <div className="mt-2 grid grid-cols-2 gap-2 border-t-2 border-dashed border-line pt-2">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-mango col-span-2 w-full"
+                              onClick={() => {
+                                setDuelWith(l.otherUid);
+                                setManage(null);
+                              }}
+                            >
+                              <Swords className="h-4 w-4" strokeWidth={2.5} /> 대결 신청
+                            </button>
                             <button type="button" className="btn btn-sm w-full" onClick={() => onViewPlayer(l.otherUid)}>
                               <UserRound className="h-4 w-4" strokeWidth={2.5} /> 프로필 보기
                             </button>
@@ -628,6 +689,14 @@ export const FriendsModal: React.FC<Props> = ({
                               <X className="h-4 w-4" strokeWidth={2.5} /> 친구 끊기
                             </ConfirmButton>
                           </div>
+                        )}
+                        {duelWith === l.otherUid && (
+                          <DuelPicker
+                            name={l.other?.name ?? '친구'}
+                            busy={busy === 'duel'}
+                            onPick={(g) => challenge(l.otherUid, l.other?.name ?? '친구', g)}
+                            onCancel={() => setDuelWith(null)}
+                          />
                         )}
                         {sendTo === l.otherUid && (
                           <GiftForm
@@ -649,6 +718,8 @@ export const FriendsModal: React.FC<Props> = ({
           )}
         </div>
       )}
+
+      {links && tab === 'duels' && <DuelPanel uid={uid} duels={duels} nameOf={nameFor} onPlay={onPlayDuel} onNotify={onNotify} />}
 
       {links && tab === 'requests' && (
         <div className="space-y-4">

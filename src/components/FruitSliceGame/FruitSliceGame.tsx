@@ -14,6 +14,7 @@ import { bladeStyle } from '../../utils/shop';
 import { drawEmoji, preloadEmoji } from '../../utils/emoji';
 import { skinPiece } from '../../utils/skins';
 import { Segmented } from '../ui/Segmented';
+import type { ArcadeGameProps } from '../../game/types';
 
 const CW = 440;
 const CH = 600;
@@ -320,22 +321,8 @@ function segmentHitsCircle(ax: number, ay: number, bx: number, by: number, cx: n
 const hearts = (n: number, max: number) => '❤️'.repeat(Math.max(0, n)) + '🤍'.repeat(Math.max(0, max - n));
 const bombMarks = (n: number, max: number) => '💥'.repeat(Math.max(0, n)) + '💣'.repeat(Math.max(0, max - n));
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
+interface Props extends ArcadeGameProps {
   onChangeDifficulty: (d: Difficulty) => void;
-  onHelp?: () => void;
-  /** Same seed → same fruit thrown in the same order (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
   /** A challenge fixes the difficulty */
   lockedDifficulty?: Difficulty;
 }
@@ -565,7 +552,7 @@ export const FruitSliceGame: React.FC<Props> = ({
     playSound('over', s);
     vibrate(HAPTIC.over, s);
     if (scoreRef.current >= 500) unlock('slice_500');
-    const r = complete({ game: 'slice', score: scoreRef.current, seconds: timeRef.current });
+    const r = complete({ game: 'slice', score: scoreRef.current, seconds: timeRef.current, combo: maxComboRef.current });
     setReward(r);
     if (r.newBest && s.celebrateEffect) celebrate();
   }, []);

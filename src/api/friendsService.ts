@@ -22,6 +22,7 @@ import { RANKED_GAMES } from '../constants';
 import { cleanPhoto, kstDay } from '../utils/ranking';
 import { COIN_MAX, GIFT_LIMITS } from '../utils/coins';
 import { maskBadWords } from '../utils/badWords';
+import { cleanShowcase } from '../utils/showcase';
 
 // Friends and coin gifts (signed-in players only).
 //   players/{uid}       public card: name, avatar, title, frame, level, achievements, best scores, friend code
@@ -44,6 +45,8 @@ export interface PublicPlayer {
   level: number;
   achievements: number;
   best: Partial<Record<GameType, number>>;
+  /** 진열장: up to three fruit or achievements on show */
+  showcase?: string[];
 }
 
 /** What the app keeps current on the player's card */
@@ -96,6 +99,7 @@ function toPlayer(uid: string, d: DocumentData): PublicPlayer {
     level: typeof d.level === 'number' ? d.level : 1,
     achievements: typeof d.achievements === 'number' ? d.achievements : 0,
     best,
+    ...(cleanShowcase(d.showcase).length ? { showcase: cleanShowcase(d.showcase) } : {}),
   };
 }
 
@@ -108,6 +112,7 @@ const sameCard = (a: PlayerCard, b: PlayerCard) =>
   !!a.verified === !!b.verified &&
   a.level === b.level &&
   a.achievements === b.achievements &&
+  cleanShowcase(a.showcase).join() === cleanShowcase(b.showcase).join() &&
   RANKED_GAMES.every((g) => (a.best[g] ?? 0) === (b.best[g] ?? 0));
 
 /** Same caps as the rules (and the leaderboards): a card over them would be refused */
@@ -153,6 +158,7 @@ export async function ensurePlayer(uid: string, card: PlayerCard): Promise<strin
         frame: card.frame ? card.frame : deleteField(),
         photo: cleanPhoto(card.photo) ?? deleteField(),
         verified: card.verified ? true : deleteField(),
+        showcase: cleanShowcase(card.showcase).length ? cleanShowcase(card.showcase) : deleteField(),
         at: serverTimestamp(),
       });
     }
@@ -171,6 +177,7 @@ export async function ensurePlayer(uid: string, card: PlayerCard): Promise<strin
       ...(card.frame ? { frame: card.frame } : {}),
       ...(cleanPhoto(card.photo) ? { photo: card.photo } : {}),
       ...(card.verified ? { verified: true } : {}),
+      ...(cleanShowcase(card.showcase).length ? { showcase: cleanShowcase(card.showcase) } : {}),
       at: serverTimestamp(),
     });
     try {
@@ -210,6 +217,12 @@ export async function loadFriends(uid: string): Promise<FriendLink[]> {
     Promise.all(links.map((l) => (l.status === 'accepted' ? lastSeen(l.otherUid).catch(() => null) : Promise.resolve(null)))),
   ]);
   return links.map((l, i) => ({ ...l, other: others[i], ...(l.status === 'accepted' ? { lastSeen: seen[i] } : {}) }));
+}
+
+/** How many friends (accepted) the player has, without loading their cards */
+export async function friendCount(uid: string): Promise<number> {
+  const snap = await getDocs(query(collection(db, 'friendships'), where('users', 'array-contains', uid)));
+  return snap.docs.filter((d) => d.data().status === 'accepted').length;
 }
 
 // ───────── presence ─────────

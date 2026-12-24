@@ -13,6 +13,8 @@ import { ResultCard } from '../game/ResultCard';
 import { runnerStyle } from '../../utils/shop';
 import { drawEmoji, preloadEmoji } from '../../utils/emoji';
 import { skinPiece } from '../../utils/skins';
+import { GhostRecorder, ghostEnd, ghostHeightAt } from '../../game/ghost';
+import type { ArcadeGameProps } from '../../game/types';
 
 const CW = 480;
 const CH = 360;
@@ -177,21 +179,11 @@ function circleHitsBox(cx: number, cy: number, r: number, [l, t, rr, b]: [number
   return px * px + py * py < r * r;
 }
 
-interface Props {
-  settings: GameSettings;
-  dark: boolean;
-  best: number;
-  /** Start the round right away instead of showing the start card */
-  autoStart?: boolean;
-  isPaused: boolean;
-  onUnlockAchieve: (id: string) => void;
-  onGameComplete: (result: GameResult) => GameReward;
-  onRoundChange: (active: boolean) => void;
-  onExit: () => void;
-  onHelp?: () => void;
-  /** Same seed → same obstacles in the same places (friend challenges) */
-  seed?: string;
-  onRoundSeed?: (seed: string) => void;
+interface Props extends ArcadeGameProps {
+  /** Draw a see-through runner on the path of a recorded run (my best, or a duel opponent's) */
+  ghost?: import('../../game/ghost').GhostTrack | null;
+  /** A finished round's own track, to keep as the new ghost when it beat the old best */
+  onGhost?: (track: import('../../game/ghost').GhostTrack, score: number) => void;
 }
 
 export const FruitJumpGame: React.FC<Props> = ({
@@ -207,6 +199,8 @@ export const FruitJumpGame: React.FC<Props> = ({
   onHelp,
   seed,
   onRoundSeed,
+  ghost = null,
+  onGhost,
 }) => {
   const rngRef = useRef<Rng>(Math.random);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -243,8 +237,11 @@ export const FruitJumpGame: React.FC<Props> = ({
   const animFrameRef = useRef<number | null>(null);
 
   // Latest callbacks/values for code running inside the animation loop
-  const live = useRef({ onUnlockAchieve, onGameComplete, settings });
-  live.current = { onUnlockAchieve, onGameComplete, settings };
+  const live = useRef({ onUnlockAchieve, onGameComplete, settings, ghost, onGhost });
+  live.current = { onUnlockAchieve, onGameComplete, settings, ghost, onGhost };
+  /** This round's track (a ghost for next time), and whether it ran past the ghost's end */
+  const recorderRef = useRef(new GhostRecorder());
+  const ghostPassedRef = useRef(false);
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
   const isPausedRef = useRef(isPaused);
@@ -318,6 +315,8 @@ export const FruitJumpGame: React.FC<Props> = ({
     cherryRef.current = 0;
     passedRef.current = 0;
     timeRef.current = 0;
+    recorderRef.current = new GhostRecorder();
+    ghostPassedRef.current = false;
     setScore(0);
     setCherries(0);
     setElapsed(0);
@@ -401,7 +400,9 @@ export const FruitJumpGame: React.FC<Props> = ({
     vibrate(HAPTIC.over, s);
     if (scoreRef.current >= 500) unlock('jump_500');
     if (scoreRef.current >= 1500) unlock('jump_1500');
-    const r = complete({ game: 'jump', score: scoreRef.current, seconds: timeRef.current });
+    // The run's track first: a duel sends it together with the score
+    live.current.onGhost?.(recorderRef.current.track(), scoreRef.current);
+    const r = complete({ game: 'jump', score: scoreRef.current, seconds: timeRef.current, combo: cherryRef.current });
     setReward(r);
     if (r.newBest && s.celebrateEffect) celebrate();
   }, []);
@@ -487,6 +488,15 @@ export const FruitJumpGame: React.FC<Props> = ({
           } else {
             r.stride += dt * w.speed * 0.045;
             if (Math.random() < 0.06 * dt) puff(PLAYER_X - 12, GROUND_Y, 1);
+          }
+
+          // The track for a ghost, and passing the ghost where its run ended
+          recorderRef.current.sample(w.distance, BASE_Y - r.y);
+          const gh = live.current.ghost;
+          if (gh && !ghostPassedRef.current && w.distance > ghostEnd(gh) + 40) {
+            ghostPassedRef.current = true;
+            floatsRef.current.push({ x: PLAYER_X + 40, y: BASE_Y - 70, text: '고스트 추월!', life: 0 });
+            live.current.onUnlockAchieve('ghost_beat');
           }
 
           // Course
@@ -692,6 +702,22 @@ export const FruitJumpGame: React.FC<Props> = ({
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+
+      // The ghost: a see-through runner where the recorded run was at this distance
+      const ghostY = live.current.ghost && isPlayingRef.current ? ghostHeightAt(live.current.ghost, w.distance) : null;
+      if (ghostY !== null) {
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = dark ? '#ffffff' : '#3a2a1a';
+        ctx.beginPath();
+        ctx.arc(PLAYER_X, BASE_Y - ghostY, R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.55;
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('고스트', PLAYER_X, BASE_Y - ghostY - R - 8);
+        ctx.restore();
+      }
 
       // The runner: a little fruit with feet (the shop's runner colours), squashing on landing
       const look = runnerStyle(live.current.settings.runner, time);

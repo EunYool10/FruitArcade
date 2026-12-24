@@ -9,6 +9,13 @@ interface Props {
 
 const PATCH_NOTES: { version: string; title: string; items: [string, string][] }[] = [
   {
+    version: '4.0.1',
+    title: '로비 도감 칸',
+    items: [
+      ['📖 과일 도감', '로비의 도감 칸에 과일 24명 자리가 모두 보여요. 아직 못 만난 과일은 흐린 빈칸으로 남고, 그 아래에 다음에 만날 과일과 만나는 법이 나와요. 칸을 누르면 도감이 열려요.'],
+    ],
+  },
+  {
     version: '4.0.0',
     title: '숙련도 · 토너먼트 · 도감 · 친구 대결',
     items: [
